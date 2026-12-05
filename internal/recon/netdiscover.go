@@ -538,3 +538,7 @@ func incIP(ip net.IP) {
 		}
 	}
 }
+
+// VendorForMAC names the maker of a network card from its hardware address,
+// using nmap's prefix list when it is installed.
+func VendorForMAC(mac string) string { return vendorFor(mac, loadMACPrefixes()) }

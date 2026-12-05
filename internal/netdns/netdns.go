@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/TYFSADIK/daru/internal/homenet"
 	"github.com/TYFSADIK/daru/internal/store"
 )
 
@@ -378,7 +379,9 @@ func (s *Server) record(client netip.Addr, q, resp []byte) {
 		s.stats.Clients = map[string]int{}
 	}
 	s.mu.Unlock()
-	f := map[string]string{"src_ip": client.String(), "dns_query": name, "dns_type": qtype}
+	n := homenet.Current()
+	f := map[string]string{"src_ip": client.String(), "dns_query": name, "dns_type": qtype,
+		"net_id": n.ID, "net_name": n.SSID, "src_mac": homenet.DeviceKey(client.String())}
 	if len(resp) >= 4 {
 		f["dns_rcode"] = rcodes[int(resp[3]&0x0F)]
 		if ips := Answers(resp); len(ips) > 0 {

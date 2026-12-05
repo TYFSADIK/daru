@@ -13,6 +13,7 @@ import (
 	"github.com/TYFSADIK/daru/internal/collect"
 	"github.com/TYFSADIK/daru/internal/control"
 	"github.com/TYFSADIK/daru/internal/geo"
+	"github.com/TYFSADIK/daru/internal/homenet"
 	"github.com/TYFSADIK/daru/internal/ids"
 	"github.com/TYFSADIK/daru/internal/intel"
 	"github.com/TYFSADIK/daru/internal/netdns"
@@ -473,6 +474,12 @@ func serve(log *slog.Logger) {
 		srv.Geo = gdb
 		go gdb.Run(ctx, log.Info)
 	}
+	// Homes: the networks this computer visits, so devices of several homes
+	// stay apart.
+	homes := homenet.NewRegistry(ctx, st)
+	srv.Homes = homes
+	go homes.Run(ctx)
+
 	// Network DNS server: devices that use it show up in Live traffic with
 	// the sites they visit (DARU_DNS_LISTEN, for example 0.0.0.0:5354).
 	if l := os.Getenv("DARU_DNS_LISTEN"); l != "" {

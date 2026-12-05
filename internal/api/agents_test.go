@@ -13,7 +13,7 @@ func TestAgentGuard(t *testing.T) {
 	for _, c := range []struct{ method, path string }{
 		{"PUT", "/api/ai"}, {"POST", "/api/ai/switch"}, {"PUT", "/api/agents/settings"}, {"POST", "/api/agents/conversations"},
 		{"POST", "/api/agents/stop-all"}, {"PUT", "/api/admin/allowlist"}, {"POST", "/api/admin/users"},
-		{"POST", "/api/admin/users/boss/password"}, {"PUT", "/api/control/daru-settings"}, {"POST", "/api/ai/chat"},
+		{"POST", "/api/admin/users/boss/password"}, {"PUT", "/api/control/daru-settings"}, {"POST", "/api/ai/chat"}, {"POST", "/api/traffic/allow-phone"},
 	} {
 		if rec := doJSON(h, c.method, c.path, "agent-token", map[string]any{}); rec.Code != 403 {
 			t.Fatalf("agents %s %s got %d", c.method, c.path, rec.Code)
@@ -40,10 +40,21 @@ func TestAgentGuard(t *testing.T) {
 }
 
 func TestTrafficSource(t *testing.T) {
-	if q := trafficSource(60); strings.Contains(q, "src_ip'] IN") {
-		t.Fatal("all devices must not filter by address")
+	if q := trafficSource(60, filter{home: "all"}); strings.Contains(q, "src_ip'] IN") || strings.Contains(q, "net_id'] =") {
+		t.Fatal("all devices must not filter")
 	}
-	if q := trafficSource(60, "192.168.2.5", "x'y"); !strings.Contains(q, "IN ('192.168.2.5','x\\'y')") {
-		t.Fatal(q)
+	q := trafficSource(60, filter{home: "gw-aa:bb:cc:dd:ee:ff", keys: []string{"36:47:9d:46:d3:f1", "self"}})
+	for _, want := range []string{"fields['net_id'] = 'gw-aa:bb:cc:dd:ee:ff'", "fields['src_mac'] IN ('36:47:9d:46:d3:f1')", "fields['src_mac'] = 'self'"} {
+		if !strings.Contains(q, want) {
+			t.Fatalf("missing %s in %s", want, q)
+		}
+	}
+	for k, want := range map[string]bool{"self": true, "36:47:9d:46:d3:f1": true, "192.168.2.5": true, "x' OR 1": false, "": false} {
+		if validKey(k) != want {
+			t.Errorf("validKey(%q)", k)
+		}
+	}
+	if !reHome.MatchString("gw-a0:39:f9:2c:51:b5") || !reHome.MatchString("net-192.168.1.0/24") || reHome.MatchString("gw-x' OR 1") {
+		t.Error("home ids")
 	}
 }

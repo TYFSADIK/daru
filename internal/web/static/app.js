@@ -5320,121 +5320,192 @@ async function agChat(body) {
 }
 
 // ===================== WHO VISITS WHAT =====================
-// Per device, the websites and services it reaches, from Daru's network DNS
-// server and the network monitor.
-const WHO = { range: "24h", open: null, timers: [] };
+// Per home and per device, the websites and services it reaches, from Daru's
+// network DNS server and the network monitor. Devices are told apart by
+// hardware address, so homes never mix.
+const WHO = { range: "24h", home: null, open: null, timers: [] };
 const whoCat = (c) => "cat-" + String(c || "other").toLowerCase().replace(/[^a-z]+/g, "-");
 function whoChip(s) {
   return el("span", { class: "who-chip " + whoCat(s.category), title: s.category + ": " + fmtNum(s.count) + " lookups, " + s.sites + " site names" }, s.name, el("b", {}, fmtNum(s.count)));
 }
 function whoStop() { WHO.timers.forEach(clearTimeout); WHO.timers = []; }
+const whoQ = (extra) => "home=" + encodeURIComponent(WHO.home || "all") + "&range=" + WHO.range + (extra || "");
+
+async function whoRestart(msg) {
+  try { await API.post("/api/control/restart-daru", {}); } catch (_) {}
+  toast(msg || "Restarting Daru...", "info");
+  let tries = 0;
+  const wait = async () => { tries++; try { await API.get("/api/me"); location.reload(); } catch (_) { if (tries < 60) setTimeout(wait, 1500); } };
+  setTimeout(wait, 3000);
+}
 
 function liveWho(view) {
   whoStop();
   const sec = el("section", { class: "live-section" });
   const range = el("select", { "aria-label": "Time range" }, ...[["15m", "Last 15 minutes"], ["1h", "Last hour"], ["24h", "Last 24 hours"], ["7d", "Last 7 days"], ["30d", "Last 30 days"]].map(([v, l]) => el("option", { value: v }, l)));
   range.value = WHO.range;
+  const homeSel = el("select", { "aria-label": "Home" });
+  const rename = el("button", { class: "btn-ghost btn-sm" }, "Rename home");
   const meta = el("span", { class: "meta" }, "");
-  sec.appendChild(el("div", { class: "live-head" }, el("h3", {}, "Who visits what"), meta, el("span", { style: "flex:1" }), range));
-  const setup = el("div", {}), top = el("div", { class: "who-top" }), table = el("div", {}), detail = el("div", {}), feedWrap = el("div", {});
-  sec.append(setup, top, table, detail, feedWrap);
+  sec.appendChild(el("div", { class: "live-head" }, el("h3", {}, "Who visits what"), meta, el("span", { style: "flex:1" }), homeSel, rename, range));
+  const here = el("div", {}), setup = el("div", {}), top = el("div", { class: "who-top" }), table = el("div", {}), detail = el("div", {}), feedWrap = el("div", {});
+  sec.append(here, setup, top, table, detail, feedWrap);
   view.appendChild(sec);
-  range.addEventListener("change", () => { WHO.range = range.value; load(); if (WHO.open) whoDetail(detail, WHO.open); });
+  let homes = null, status = null;
 
-  let status = null;
+  range.addEventListener("change", () => { WHO.range = range.value; load(); if (WHO.open) whoDetail(detail, WHO.open); });
+  homeSel.addEventListener("change", () => { WHO.home = homeSel.value; WHO.open = null; detail.innerHTML = ""; drawHere(); load(); whoFeed(feedWrap, sec); });
+  rename.addEventListener("click", async () => {
+    const h = (homes.homes || []).find((x) => x.id === WHO.home);
+    if (!h) { toast("Pick one home first.", "error"); return; }
+    const name = prompt("Name for this home", h.name);
+    if (name == null) return;
+    try { await API.put("/api/traffic/homes/" + encodeURIComponent(h.id), { name }); await loadHomes(); load(); } catch (ex) { toast(ex.message, "error"); }
+  });
+
+  async function loadHomes() {
+    try { homes = await API.get("/api/traffic/homes"); } catch (_) { homes = { homes: [], current: {} }; }
+    const cur = homes.current || {};
+    if (WHO.home == null) WHO.home = cur.id && (homes.homes || []).some((h) => h.id === cur.id) ? cur.id : "all";
+    homeSel.innerHTML = "";
+    homeSel.appendChild(el("option", { value: "all" }, "All homes"));
+    for (const h of homes.homes || []) homeSel.appendChild(el("option", { value: h.id }, h.name + (h.here ? " (here now)" : "") + (h.devices ? ", " + h.devices + " devices" : "")));
+    homeSel.value = WHO.home;
+    rename.hidden = WHO.home === "all";
+    drawHere();
+  }
+  function drawHere() {
+    rename.hidden = WHO.home === "all";
+    here.innerHTML = "";
+    if (!homes) return;
+    const cur = homes.current || {};
+    const curHome = (homes.homes || []).find((h) => h.id === cur.id);
+    if (!cur.id) { here.appendChild(el("div", { class: "notice cc-advice" }, "This computer is not on a network right now.")); return; }
+    const box = el("div", { class: "who-here" },
+      el("span", {}, "You are at ", el("b", {}, (curHome && curHome.name) || cur.ssid || "an unnamed network"), cur.ssid && curHome && curHome.name !== cur.ssid ? " (Wi-Fi " + cur.ssid + ")" : "", ". This computer is ", el("b", { class: "mono" }, cur.self_ip || "?"), " here."));
+    const ph = homes.phone || {};
+    if (roleAtLeast(ME.role, "admin")) {
+      if (ph.allowed_here && ph.url) box.appendChild(el("span", { class: "meta" }, " Phone access: ", el("span", { class: "mono" }, ph.url)));
+      else {
+        const b = el("button", { class: "btn-ghost btn-sm" }, "Allow phone access on this network");
+        b.addEventListener("click", async () => {
+          if (!confirm("Let phones and other devices on " + (cur.ssid || "this network") + " (" + cur.subnet + ") open Daru over HTTPS? They still need to sign in. Daru restarts to apply it.")) return;
+          b.disabled = true;
+          try { const r = await API.post("/api/traffic/allow-phone", {}); if (r.cert) toast(r.cert, "info"); whoRestart("Phone access allowed on " + r.network + ". Restarting Daru..."); }
+          catch (ex) { toast(ex.message, "error"); b.disabled = false; }
+        });
+        box.appendChild(b);
+      }
+    }
+    here.appendChild(box);
+  }
   async function loadStatus() {
     try { status = await API.get("/api/traffic/status"); } catch (_) { status = null; }
-    whoSetup(setup, status, false);
   }
   async function load() {
     if (!document.body.contains(sec)) { whoStop(); return; }
     let r;
-    try { r = await API.get("/api/traffic/devices?range=" + WHO.range); } catch (ex) { table.innerHTML = ""; table.appendChild(el("div", { class: "empty" }, ex.message)); return; }
+    try { r = await API.get("/api/traffic/devices?" + whoQ()); } catch (ex) { table.innerHTML = ""; table.appendChild(el("div", { class: "empty" }, ex.message)); return; }
     const d = status && status.dns;
+    const others = r.devices.filter((x) => x.key !== "self").length;
     meta.textContent = fmtNum(r.devices.length) + " devices, " + fmtNum(r.sites) + " site names, " + fmtNum(r.lookups) + " lookups" +
       (d ? " | Daru DNS " + (d.running ? "on" : "off") : "") + (status ? " | network monitor " + (status.ids ? "on" : "off") : "");
+    const cur = (homes && homes.current) || {};
+    whoSetup(setup, status, homes, others === 0 && (WHO.home === cur.id || WHO.home === "all"));
     top.innerHTML = "";
-    if (r.services.length) top.append(el("span", { class: "meta" }, "Most used on the network: "), ...r.services.map(whoChip));
+    if (r.services.length) top.append(el("span", { class: "meta" }, "Most used: "), ...r.services.map(whoChip));
     table.innerHTML = "";
     if (!r.devices.length) {
-      table.appendChild(el("div", { class: "empty" }, "Nothing seen in this time range yet. Use the steps above so devices send their lookups through Daru."));
+      table.appendChild(el("div", { class: "empty" }, "Nothing seen in this home and time range yet."));
     } else {
-      table.appendChild(ovTable(["Device", "Services it uses", "Site names", "Lookups", "Warnings", "Last seen"], r.devices.map((d) => ({
-        d, cells: [
-          el("div", {}, el("b", {}, d.name), el("div", { class: "meta mono" }, d.ip + (d.vendor && d.vendor !== d.name ? " | " + d.vendor : ""))),
+      const heads = ["Device", "Services it uses", "Site names", "Lookups", "Warnings", "Last seen"];
+      if (WHO.home === "all") heads.splice(1, 0, "Home");
+      table.appendChild(ovTable(heads, r.devices.map((d) => {
+        const cells = [
+          el("div", {}, el("b", {}, d.name), el("div", { class: "meta mono" }, [d.ip, d.vendor && !d.name.includes(d.vendor) ? d.vendor : "", d.private ? "changes its hardware address per network" : ""].filter(Boolean).join(" | "))),
           el("div", { class: "who-chips" }, ...d.services.slice(0, 6).map(whoChip)),
           fmtNum(d.sites), fmtNum(d.lookups),
           d.threats ? el("span", { class: "badge sev-high", title: "Site names on a threat feed" }, d.threats + " on threat lists") : el("span", { class: "meta" }, "none"),
-          timeAgo(d.last)] })), (row) => { WHO.open = row.d.ip; whoDetail(detail, row.d.ip); detail.scrollIntoView({ behavior: "smooth", block: "start" }); }));
+          timeAgo(d.last)];
+        if (WHO.home === "all") cells.splice(1, 0, d.home_name || el("span", { class: "meta" }, "earlier records"));
+        return { d, cells };
+      }), (row) => { WHO.open = { key: row.d.key, home: row.d.home }; whoDetail(detail, WHO.open); detail.scrollIntoView({ behavior: "smooth", block: "start" }); }));
     }
     WHO.timers.push(setTimeout(load, 20000));
   }
-  loadStatus().then(load);
-  whoFeed(feedWrap, sec);
+  Promise.all([loadHomes(), loadStatus()]).then(() => { load(); whoFeed(feedWrap, sec); });
   if (WHO.open) whoDetail(detail, WHO.open);
 }
 
-function whoSetup(box, st, forceOpen) {
+function whoSetup(box, st, homes, empty) {
   box.innerHTML = "";
   if (!st) return;
   const d = st.dns || {};
   const on = !!d.running;
-  const lan = (st.lan || [])[0] || {};
-  const ip = lan.ip || "this computer's address";
+  const cur = (homes && homes.current) || st.current || {};
+  const curHome = homes && (homes.homes || []).find((h) => h.id === cur.id);
+  const homeName = (curHome && curHome.name) || cur.ssid || "this home";
+  const ip = cur.self_ip || "this computer's address";
   const det = el("details", { class: "card who-setup" });
-  if (!on || forceOpen) det.open = true;
-  det.appendChild(el("summary", {}, on ? "Daru DNS is on: " + fmtNum(d.queries) + " lookups from " + d.devices + " devices since it started. How to add more devices" : "See every device: set up Daru DNS (3 steps)"));
-  det.appendChild(el("p", { class: "meta" }, "Each device asks a DNS server for a site's address before visiting it. When devices ask Daru, it answers them (by asking your normal resolver) and notes which device asked for which name. The network monitor adds what it sees on this computer's own connection."));
-  // Step 1
-  const s1 = el("div", { class: "who-step" }, el("b", {}, "1. Turn on Daru DNS. "));
+  if (!on || empty) det.open = true;
+  det.appendChild(el("summary", {}, !on ? "See every device: set up Daru DNS" : empty ? "No devices at " + homeName + " use Daru yet. Set up this home" : "Daru DNS is on: " + fmtNum(d.queries) + " lookups from " + d.devices + " devices since it started. Add devices or another home"));
+  det.appendChild(el("p", { class: "meta" }, "Each device asks a DNS server for a site's address before visiting it. When devices ask Daru, it answers them (by asking your normal resolver) and notes which device asked for which name. Each home you visit is kept separate, and devices are recognised by their hardware address, so the same address in two homes is never mixed up."));
+  const s1 = el("div", { class: "who-step" }, el("b", {}, "1. Turn on Daru DNS (once). "));
   if (on) s1.appendChild(el("span", { class: "badge sev-low" }, "running on port " + st.dns_port));
   else if (d.error) s1.append(el("span", { class: "badge sev-high" }, "could not start"), el("span", { class: "meta" }, " " + d.error));
   else if (roleAtLeast(ME.role, "admin")) {
     const b = el("button", { class: "btn-primary btn-sm" }, "Turn on and restart Daru");
     b.addEventListener("click", async () => {
       b.disabled = true;
-      try {
-        await API.put("/api/control/daru-settings", { DARU_DNS_LISTEN: "0.0.0.0:5354" });
-        await API.post("/api/control/restart-daru", {}).catch(() => {});
-        toast("Restarting Daru...", "info");
-        let tries = 0;
-        const wait = async () => { tries++; try { await API.get("/api/me"); location.reload(); } catch (_) { if (tries < 60) setTimeout(wait, 1500); } };
-        setTimeout(wait, 3000);
-      } catch (ex) { toast(ex.message, "error"); b.disabled = false; }
+      try { await API.put("/api/control/daru-settings", { DARU_DNS_LISTEN: "0.0.0.0:5354" }); whoRestart(); } catch (ex) { toast(ex.message, "error"); b.disabled = false; }
     });
     s1.appendChild(b);
   } else s1.appendChild(el("span", { class: "meta" }, "An admin can turn it on here, or in Control center, Daru settings."));
   det.appendChild(s1);
-  // Step 2
   if (st.root_cmd) {
-    det.appendChild(el("div", { class: "who-step" }, el("b", {}, "2. Let devices reach it on the normal DNS port (53). "),
-      el("span", { class: "meta" }, "Devices always ask on port 53, which only an administrator can open. Run this once in a terminal; it needs your password and stays after restarts:")));
+    det.appendChild(el("div", { class: "who-step" }, el("b", {}, "2. Open the normal DNS port (once, on this computer). "),
+      el("span", { class: "meta" }, "Devices always ask on port 53, which only an administrator can open. Run this once in a terminal; it needs your password, stays after restarts and covers every Wi-Fi network you join:")));
     det.appendChild(el("pre", { class: "mono setup-cmd" }, st.root_cmd));
   }
-  // Step 3
-  det.appendChild(el("div", { class: "who-step" }, el("b", {}, "3. Point devices at " + ip + ". "),
-    el("span", { class: "meta" }, "For every device at once: open your router's settings page, find DHCP or LAN settings, and set the DNS server to " + ip + "; devices pick it up when they reconnect to Wi-Fi. For one device: in its Wi-Fi settings, change DNS from automatic to manual and enter " + ip + ".")));
-  det.appendChild(el("div", { class: "notice cc-advice" }, "Good to know: keep this computer on and awake, or devices using it cannot open websites; giving the router " + ip + " as the only DNS server makes sure every lookup is seen. Devices with encrypted DNS turned on (Chrome or Firefox secure DNS, Android Private DNS, iCloud Private Relay) skip it; turn that off on devices you want to see. Lookups are kept for 30 days in the dns index. Use this on your own home network, and tell the people who live with you."));
+  det.appendChild(el("div", { class: "who-step" }, el("b", {}, "3. At " + homeName + ": point devices at " + ip + ". "),
+    el("span", { class: "meta" }, "To try it with one device: in its Wi-Fi settings, change DNS from automatic to manual and enter " + ip + ".")));
+  det.appendChild(el("ol", { class: "who-steps meta" },
+    el("li", {}, "For every device in this home, open the router's settings page (usually printed on the router)."),
+    el("li", {}, "Give this computer a fixed address there (often called DHCP reservation or static lease), so it gets " + ip + " on every visit."),
+    el("li", {}, "Set the first DNS server to " + ip + "."),
+    el("li", {}, "Set the second DNS server to the router itself (" + (cur.gateway || "its address") + ") or your internet provider's, so the home keeps working when you take this computer away. Some devices will use the second one at times, so you see most lookups, not all."),
+    el("li", {}, "Devices pick up the change when they reconnect to Wi-Fi.")));
+  det.appendChild(el("div", { class: "notice cc-advice" }, "Good to know: devices with encrypted DNS turned on (Chrome or Firefox secure DNS, Android Private DNS, iCloud Private Relay) skip Daru; turn that off on devices you want to see. Lookups are kept for 30 days in the dns index. Tell the people who live in each home."));
   box.appendChild(det);
 }
 
-async function whoDetail(box, ip) {
+async function whoDetail(box, sel) {
   box.innerHTML = "";
   const card = el("div", { class: "card who-detail" }, el("div", { class: "spinner" }, "Loading..."));
   box.appendChild(card);
   let r;
-  try { r = await API.get("/api/traffic/device/" + encodeURIComponent(ip) + "?range=" + WHO.range); } catch (ex) { card.innerHTML = ""; card.appendChild(el("div", { class: "empty" }, ex.message)); return; }
+  const home = WHO.home === "all" ? sel.home || "all" : WHO.home;
+  try { r = await API.get("/api/traffic/device/" + encodeURIComponent(sel.key) + "?home=" + encodeURIComponent(home || "all") + "&range=" + WHO.range); } catch (ex) { card.innerHTML = ""; card.appendChild(el("div", { class: "empty" }, ex.message)); return; }
   card.innerHTML = "";
   const close = el("button", { class: "btn-ghost btn-sm" }, "Close");
   close.addEventListener("click", () => { WHO.open = null; box.innerHTML = ""; });
-  const dev = el("a", { href: "#/network", class: "btn-ghost btn-sm" }, "Name this device");
-  card.appendChild(el("div", { class: "cc-head" }, el("b", {}, r.name), el("span", { class: "mono meta" }, r.ip), r.vendor ? el("span", { class: "meta" }, r.vendor) : null, r.mac ? el("span", { class: "mono meta" }, r.mac) : null, el("span", { style: "flex:1" }), dev, close));
-  // activity bars
+  const head = el("div", { class: "cc-head" }, el("b", {}, r.name), el("span", { class: "mono meta" }, r.ip), r.home_name ? el("span", { class: "badge sev-info" }, r.home_name) : null,
+    r.vendor ? el("span", { class: "meta" }, r.vendor) : null, r.mac ? el("span", { class: "mono meta" }, r.mac) : null, el("span", { style: "flex:1" }));
+  if (r.key !== "self" && r.home) {
+    const nameIn = el("input", { placeholder: "Name this device, e.g. Mom's phone", "aria-label": "Device name", value: r.named ? r.name : "", style: "min-width:220px" });
+    const save = el("button", { class: "btn-primary btn-sm" }, "Save name");
+    save.addEventListener("click", async () => {
+      try { await API.put("/api/traffic/names", { home: r.home, key: r.key, name: nameIn.value }); toast("Saved.", "info"); whoDetail(box, sel); } catch (ex) { toast(ex.message, "error"); }
+    });
+    head.append(nameIn, save);
+  }
+  head.appendChild(close);
+  card.appendChild(head);
+  if (r.private) card.appendChild(el("div", { class: "meta" }, "This device uses a private hardware address, which phones and laptops change per Wi-Fi network. It keeps this name in this home."));
   const max = Math.max(1, ...(r.activity || []).map((a) => a.n));
   const bars = el("div", { class: "who-bars", title: "Lookups over time" });
   for (const a of r.activity || []) { const b = el("i", { title: new Date(a.t).toLocaleString() + ": " + a.n }); b.style.height = Math.max(2, Math.round(a.n / max * 48)) + "px"; bars.appendChild(b); }
   card.appendChild(bars);
-  // categories
   const cats = {};
   let tot = 0;
   for (const s of r.services) { cats[s.category] = (cats[s.category] || 0) + s.count; tot += s.count; }
@@ -5446,7 +5517,6 @@ async function whoDetail(box, ip) {
   }
   if (tot) card.append(el("h4", { class: "section-title" }, "What it is used for"), catBar, legend);
   card.append(el("h4", { class: "section-title" }, "Services"), el("div", { class: "who-chips" }, ...r.services.slice(0, 40).map(whoChip)));
-  // domains with filter
   const filter = el("input", { placeholder: "Filter site names or services", "aria-label": "Filter", style: "min-width:260px" });
   const hideLocal = el("input", { type: "checkbox", checked: "" });
   const tbl = el("div", {});
@@ -5465,23 +5535,26 @@ async function whoDetail(box, ip) {
   draw();
   const feed = el("div", {});
   card.append(el("h4", { class: "section-title" }, "Live: this device right now"), feed);
-  whoFeed(feed, card, ip);
+  whoFeed(feed, card, r.key, home);
 }
 
-function whoFeed(box, owner, ip) {
+function whoFeed(box, owner, key, home) {
+  box.innerHTML = "";
   const list = el("div", { class: "who-feed" });
-  if (!ip) box.appendChild(el("h4", { class: "section-title" }, "Live: latest lookups on the network"));
+  if (!key) box.appendChild(el("h4", { class: "section-title" }, "Live: latest lookups"));
   box.appendChild(list);
+  const myHome = home || WHO.home || "all";
   const tick = async () => {
-    if (!document.body.contains(owner)) return;
+    if (!document.body.contains(list)) return;
+    if (!key && myHome !== (WHO.home || "all")) return;
     try {
-      const r = await API.get("/api/traffic/recent" + (ip ? "?ip=" + encodeURIComponent(ip) : ""));
+      const r = await API.get("/api/traffic/recent?home=" + encodeURIComponent(myHome) + (key ? "&key=" + encodeURIComponent(key) : ""));
       list.innerHTML = "";
       if (!r.recent.length) list.appendChild(el("div", { class: "meta" }, "Nothing in the last hour."));
-      for (const x of r.recent.slice(0, ip ? 40 : 25)) {
+      for (const x of r.recent.slice(0, key ? 40 : 25)) {
         list.appendChild(el("div", { class: "who-line" + (x.category === "Local" ? " who-local" : "") },
           el("span", { class: "meta mono" }, new Date(x.time).toLocaleTimeString()),
-          ip ? null : el("b", {}, x.device),
+          key ? null : el("b", {}, x.device),
           el("span", { class: "mono" }, x.domain),
           el("span", { class: "who-chip " + whoCat(x.category) }, x.service)));
       }
