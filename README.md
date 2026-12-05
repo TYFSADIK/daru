@@ -51,80 +51,142 @@ security tools, all on hardware you control.
 
 ## Screenshots
 
-### The new look
+Every feature, from a test install. Device names, addresses, hardware IDs and
+the Wi-Fi name were replaced with example values before the screenshots were
+taken. The alerts, incident detail and packet capture screenshots use
+made-up demo data.
 
-Daru now has a fresh colour system, five background styles, any accent
-colour you like, animated charts and diagrams, and a command palette. These
-screenshots come from a test install; home addresses and network names were
-replaced with example values.
+### Home
 
-**Overview in the Aurora dark theme: health strip, plain-language to-do list,
-number tiles, a safety score gauge and animated donut charts:**
+**Overview: health strip, plain-language to-do list, number tiles, safety
+score, donut charts and the live network map:**
 
-![Overview, dark](docs/screenshot-overview.png)
-
-**The same page in the Daylight light theme:**
-
-![Overview, light](docs/screenshot-overview-light.png)
+![Overview](docs/screenshot-overview.png)
 
 <table>
 <tr>
-<td width="50%"><b>Appearance: light or dark, background style, accent colour, spacing, size, corners, font, animations, chart style, start page and menu</b><br><img src="docs/screenshot-appearance.png" alt="Appearance settings"></td>
-<td width="50%"><b>Control center system diagram: every part of Daru with its live state and moving data flows</b><br><img src="docs/screenshot-system-diagram.png" alt="System diagram"></td>
+<td width="50%"><b>Overview: incidents, MITRE ATT&amp;CK and affected entities</b><br><img src="docs/screenshot-overview-security.png" alt="Overview: incidents, MITRE ATT&amp;CK and affected entities"></td>
+<td width="50%"><b>Report: a one-page security summary to print or save as PDF</b><br><img src="docs/screenshot-report.png" alt="Report: a one-page security summary to print or save as PDF"></td>
 </tr>
 <tr>
-<td><b>Command palette (Ctrl+K): jump to any page, change any setting, or search your logs</b><br><img src="docs/screenshot-command-palette.png" alt="Command palette"></td>
-<td><b>Who visits what: kinds of sites, top services and busiest devices for each home</b><br><img src="docs/screenshot-who-visits.png" alt="Who visits what"></td>
+<td width="50%"><b>Overview in the Daylight light theme</b><br><img src="docs/screenshot-overview-light.png" alt="Overview in the Daylight light theme"></td>
+<td width="50%"><b>Command palette (Ctrl+K): any page, setting or action</b><br><img src="docs/screenshot-command-palette.png" alt="Command palette (Ctrl+K): any page, setting or action"></td>
 </tr>
 </table>
 
-### More screenshots
-
-The screenshots below use made-up demo data (10.0.0.x hosts, example.com
-domains), so nothing in them comes from a real network.
+### Investigate
 
 **Search with the Daru pipeline language and live charts:**
 
 ![Search with a timechart](docs/screenshot-search.png)
 
-**Dashboards of saved panels, with share links and PDF and CSV export:**
-
-![Dashboard](docs/screenshot-dashboard.png)
-
-**Light theme, one click away:**
-
-![Search in light theme](docs/screenshot-search-light.png)
-
 <table>
 <tr>
-<td width="50%"><b>Scheduled alerts and their firing history</b><br><img src="docs/screenshot-alerts.png" alt="Alerts"></td>
-<td width="50%"><b>Notable-event triage with MITRE ATT&amp;CK coverage</b><br><img src="docs/screenshot-security.png" alt="Security"></td>
+<td width="50%"><b>Search results as events with every field</b><br><img src="docs/screenshot-search-events.png" alt="Search results as events with every field"></td>
+<td width="50%"><b>stats and dc() as a table</b><br><img src="docs/screenshot-search-stats.png" alt="stats and dc() as a table"></td>
 </tr>
 <tr>
-<td><b>Network device inventory from discovery and deep scans</b><br><img src="docs/screenshot-network.png" alt="Network"></td>
-<td><b>Per-device intelligence: identity, ports, and every finding</b><br><img src="docs/screenshot-device.png" alt="Device intelligence"></td>
+<td width="50%"><b>Dashboards list, with ready-made dashboards</b><br><img src="docs/screenshot-dashboards.png" alt="Dashboards list, with ready-made dashboards"></td>
+<td width="50%"><b>A dashboard of saved panels, with share link and PDF and CSV export</b><br><img src="docs/screenshot-dashboard.png" alt="A dashboard of saved panels, with share link and PDF and CSV export"></td>
 </tr>
 <tr>
-<td><b>Recon posture: findings by severity and top hosts by risk</b><br><img src="docs/screenshot-recon.png" alt="Recon overview"></td>
-<td><b>Catalog of all 59 tools, grouped by category</b><br><img src="docs/screenshot-tool-catalog.png" alt="Tool catalog"></td>
-</tr>
-<tr>
-<td><b>Incident timeline with notes, owner, and status</b><br><img src="docs/screenshot-incident.png" alt="Incident detail"></td>
-<td><b>Append-only audit trail with filters and CSV export</b><br><img src="docs/screenshot-audit.png" alt="Audit log"></td>
-</tr>
-<tr>
-<td><b>A dashboard and scan history for every tool</b><br><img src="docs/screenshot-recon-dashboard.png" alt="Per-tool dashboard"></td>
-<td><b>Account: two-factor and active sessions</b><br><img src="docs/screenshot-account.png" alt="Account"></td>
-</tr>
-<tr>
-<td colspan="2"><b>Sign in with a local account, LDAP, OIDC, or SAML</b><br><img src="docs/screenshot-login.png" alt="Sign in" width="50%"></td>
+<td width="50%"><b>Search in the light theme</b><br><img src="docs/screenshot-search-light.png" alt="Search in the light theme"></td>
+<td width="50%"><b>Sign in with a local account, LDAP, OIDC or SAML</b><br><img src="docs/screenshot-login.png" alt="Sign in with a local account, LDAP, OIDC or SAML"></td>
 </tr>
 </table>
 
-**Live Monitor: packet capture with a Host/SNI column, protocol breakdown,
-top talkers, and the domains each device contacts:**
+### Security
 
-![Live capture](docs/screenshot-live-capture.png)
+<table>
+<tr>
+<td width="50%"><b>Incidents: triage, assign and close, with MITRE tags</b><br><img src="docs/screenshot-security.png" alt="Incidents: triage, assign and close, with MITRE tags"></td>
+<td width="50%"><b>Incident timeline with notes, owner and status</b><br><img src="docs/screenshot-incident.png" alt="Incident timeline with notes, owner and status"></td>
+</tr>
+<tr>
+<td width="50%"><b>Scheduled alerts and their firing history</b><br><img src="docs/screenshot-alerts.png" alt="Scheduled alerts and their firing history"></td>
+<td width="50%"><b>Threat feeds: 296,000 known-bad addresses and domains, checked every minute</b><br><img src="docs/screenshot-threat-feeds.png" alt="Threat feeds: 296,000 known-bad addresses and domains, checked every minute"></td>
+</tr>
+</table>
+
+### Network
+
+**Network map: every device on every network, live:**
+
+![Network map](docs/screenshot-network.png)
+
+<table>
+<tr>
+<td width="50%"><b>Device inventory, recent changes and new devices</b><br><img src="docs/screenshot-network-table.png" alt="Device inventory, recent changes and new devices"></td>
+<td width="50%"><b>Per-device intelligence in plain words, with name and trust</b><br><img src="docs/screenshot-device.png" alt="Per-device intelligence in plain words, with name and trust"></td>
+</tr>
+<tr>
+<td width="50%"><b>Who visits what: sites and services per device, per home</b><br><img src="docs/screenshot-who-visits.png" alt="Who visits what: sites and services per device, per home"></td>
+<td width="50%"><b>Live traffic: packet capture and interface throughput</b><br><img src="docs/screenshot-live-interfaces.png" alt="Live traffic: packet capture and interface throughput"></td>
+</tr>
+<tr>
+<td width="50%"><b>Packet capture with Host/SNI, protocols and top talkers</b><br><img src="docs/screenshot-live-capture.png" alt="Packet capture with Host/SNI, protocols and top talkers"></td>
+<td width="50%"><b>World view: a live 3D globe with your connections</b><br><img src="docs/screenshot-world.png" alt="World view: a live 3D globe with your connections"></td>
+</tr>
+</table>
+
+### Scans and recon
+
+<table>
+<tr>
+<td width="50%"><b>Recon: tasks in plain words, findings and riskiest hosts</b><br><img src="docs/screenshot-recon.png" alt="Recon: tasks in plain words, findings and riskiest hosts"></td>
+<td width="50%"><b>Catalog of all 59 tools, grouped by category</b><br><img src="docs/screenshot-tool-catalog.png" alt="Catalog of all 59 tools, grouped by category"></td>
+</tr>
+<tr>
+<td width="50%"><b>A dashboard and scan history for every tool</b><br><img src="docs/screenshot-recon-dashboard.png" alt="A dashboard and scan history for every tool"></td>
+<td width="50%"><b>Scan permissions for internet targets</b><br><img src="docs/screenshot-scan-permissions.png" alt="Scan permissions for internet targets"></td>
+</tr>
+</table>
+
+### AI
+
+<table>
+<tr>
+<td width="50%"><b>Agents: give Hermes and OpenClaw a task and watch every step</b><br><img src="docs/screenshot-agents.png" alt="Agents: give Hermes and OpenClaw a task and watch every step"></td>
+<td width="50%"><b>Try models: chat with any model and see its speed</b><br><img src="docs/screenshot-agents-chat.png" alt="Try models: chat with any model and see its speed"></td>
+</tr>
+<tr>
+<td width="50%"><b>AI models: providers, daily spending cap and today's use</b><br><img src="docs/screenshot-ai-models.png" alt="AI models: providers, daily spending cap and today's use"></td>
+<td width="50%"><b>Agent settings: models, turns and standing instructions</b><br><img src="docs/screenshot-agent-settings.png" alt="Agent settings: models, turns and standing instructions"></td>
+</tr>
+</table>
+
+### Control center and settings
+
+**System diagram: every part of Daru with its live state:**
+
+![System diagram](docs/screenshot-system-diagram.png)
+
+<table>
+<tr>
+<td width="50%"><b>Components: install, start, stop, update, settings and logs</b><br><img src="docs/screenshot-control.png" alt="Components: install, start, stop, update, settings and logs"></td>
+<td width="50%"><b>Local models: hardware check and models that fit</b><br><img src="docs/screenshot-control-models.png" alt="Local models: hardware check and models that fit"></td>
+</tr>
+<tr>
+<td width="50%"><b>Daru settings, edited from the page</b><br><img src="docs/screenshot-daru-settings.png" alt="Daru settings, edited from the page"></td>
+<td width="50%"><b>Appearance: colours, spacing, size, motion, charts and pages</b><br><img src="docs/screenshot-appearance.png" alt="Appearance: colours, spacing, size, motion, charts and pages"></td>
+</tr>
+<tr>
+<td width="50%"><b>This computer: its own logs and programs open to the network</b><br><img src="docs/screenshot-collector.png" alt="This computer: its own logs and programs open to the network"></td>
+<td width="50%"><b>Notifications: ntfy, Telegram, email and webhooks</b><br><img src="docs/screenshot-notifications.png" alt="Notifications: ntfy, Telegram, email and webhooks"></td>
+</tr>
+<tr>
+<td width="50%"><b>Users and roles</b><br><img src="docs/screenshot-admin-users.png" alt="Users and roles"></td>
+<td width="50%"><b>Indexes with retention and size</b><br><img src="docs/screenshot-indexes.png" alt="Indexes with retention and size"></td>
+</tr>
+<tr>
+<td width="50%"><b>Append-only audit trail with filters and CSV export</b><br><img src="docs/screenshot-audit.png" alt="Append-only audit trail with filters and CSV export"></td>
+<td width="50%"><b>Account: two-factor and active sessions</b><br><img src="docs/screenshot-account.png" alt="Account: two-factor and active sessions"></td>
+</tr>
+<tr>
+<td width="50%"><b>System: privileges and one-click tool updates</b><br><img src="docs/screenshot-system.png" alt="System: privileges and one-click tool updates"></td>
+<td width="50%"></td>
+</tr>
+</table>
 
 ## Live Monitor
 
