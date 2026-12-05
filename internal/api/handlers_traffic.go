@@ -8,22 +8,32 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/TYFSADIK/daru/internal/auth"
+	"github.com/TYFSADIK/daru/internal/control"
+	"github.com/TYFSADIK/daru/internal/homenet"
 	"github.com/TYFSADIK/daru/internal/netdns"
+	"github.com/TYFSADIK/daru/internal/recon"
 )
 
-// Who visits what: per device, the websites and services it reaches, from
-// Daru's network DNS server and the Suricata network monitor.
+// Who visits what: per home and per device, the websites and services it
+// reaches, from Daru's network DNS server and the Suricata network monitor.
+// Devices are told apart by hardware address, so the same IP in two homes
+// is never mixed up.
 
 func (s *Server) registerTraffic(mux *http.ServeMux) {
 	p := func(h http.HandlerFunc) http.HandlerFunc { return s.authed(auth.RolePower, h) }
 	mux.HandleFunc("GET /api/traffic/status", p(s.handleTrafficStatus))
+	mux.HandleFunc("GET /api/traffic/homes", p(s.handleTrafficHomes))
+	mux.HandleFunc("PUT /api/traffic/homes/{id}", p(s.handleTrafficRenameHome))
+	mux.HandleFunc("PUT /api/traffic/names", p(s.handleTrafficNameDevice))
+	mux.HandleFunc("POST /api/traffic/allow-phone", s.authed(auth.RoleAdmin, s.handleTrafficAllowPhone))
 	mux.HandleFunc("GET /api/traffic/devices", p(s.handleTrafficDevices))
-	mux.HandleFunc("GET /api/traffic/device/{ip}", p(s.handleTrafficDevice))
+	mux.HandleFunc("GET /api/traffic/device/{key}", p(s.handleTrafficDevice))
 	mux.HandleFunc("GET /api/traffic/recent", p(s.handleTrafficRecent))
 }
 
@@ -36,63 +46,75 @@ func trafficRange(r *http.Request) int {
 	return 86400
 }
 
-// trafficSource selects lookups, site names and web hosts with the device
-// address (ip), the name asked for (dom) and the time.
-func trafficSource(secs int, ips ...string) string {
-	where := ""
-	if len(ips) > 0 {
-		q := make([]string, len(ips))
-		for i, ip := range ips {
-			q[i] = sqlQuote(ip)
-		}
-		where = " AND fields['src_ip'] IN (" + strings.Join(q, ",") + ")"
-	}
-	return fmt.Sprintf(`SELECT fields['src_ip'] AS ip,
-		trimRight(lower(multiIf(fields['dns_query'] != '', fields['dns_query'], fields['tls_sni'] != '', fields['tls_sni'], fields['http_host'])), '.') AS dom,
-		_time AS t, sourcetype AS st
-		FROM events
-		WHERE "index" IN ('dns', 'ids') AND sourcetype IN ('dns:query', 'suricata:dns', 'suricata:tls', 'suricata:http')
-		  AND _time > now64(3) - INTERVAL %d SECOND AND fields['src_ip'] != ''%s`, secs, where)
-}
-
 func sqlQuote(s string) string {
 	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s) + "'"
 }
 
 const isoTime = `formatDateTime(%s, '%%Y-%%m-%%dT%%H:%%i:%%SZ')`
 
-type deviceName struct {
-	Name, Vendor, MAC string
-	Known             bool
+var (
+	reHome = regexp.MustCompile(`^(gw-[0-9a-f:]{17}|net-[0-9a-f.:/]{3,43})$`)
+	reMAC  = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
+)
+
+// validKey accepts "self", a hardware address or an IP address.
+func validKey(k string) bool {
+	if k == "self" || reMAC.MatchString(k) {
+		return true
+	}
+	_, err := netip.ParseAddr(k)
+	return err == nil
 }
 
-// deviceNames maps addresses to the names people gave devices, their host
-// names or makers, and marks this computer's own addresses.
-func (s *Server) deviceNames(ctx context.Context) map[string]deviceName {
-	out := map[string]deviceName{}
-	if assets, err := s.Store.ListAssets(ctx); err == nil {
-		for _, a := range assets {
-			n := firstNonEmpty(a.Label, a.Hostname)
-			out[a.IP] = deviceName{Name: n, Vendor: a.Vendor, MAC: a.MAC, Known: true}
-		}
+// filter narrows lookups to a home ("" or "all" for every home) and to
+// device keys.
+type filter struct {
+	home string
+	keys []string
+}
+
+func (f filter) where() string {
+	w := ""
+	if f.home != "" && f.home != "all" {
+		w += " AND fields['net_id'] = " + sqlQuote(f.home)
 	}
-	host, _ := os.Hostname()
-	self := deviceName{Name: "This computer (" + host + ")", Known: true}
-	out["127.0.0.1"], out["::1"] = self, self
-	if addrs, err := net.InterfaceAddrs(); err == nil {
-		for _, a := range addrs {
-			if p, err := netip.ParsePrefix(a.String()); err == nil {
-				d := out[p.Addr().String()]
-				d.Name, d.Known = self.Name, true
-				out[p.Addr().String()] = d
+	if len(f.keys) > 0 {
+		var conds []string
+		var q []string
+		for _, k := range f.keys {
+			if k == "self" {
+				_, self := selfAddrs()
+				var ips []string
+				for a := range self {
+					ips = append(ips, sqlQuote(a))
+				}
+				conds = append(conds, "fields['src_mac'] = 'self' OR (fields['src_mac'] = '' AND fields['src_ip'] IN ("+strings.Join(ips, ",")+"))")
+				continue
 			}
+			q = append(q, sqlQuote(k))
 		}
+		if len(q) > 0 {
+			conds = append(conds, "fields['src_mac'] IN ("+strings.Join(q, ",")+") OR (fields['src_mac'] = '' AND fields['src_ip'] IN ("+strings.Join(q, ",")+"))")
+		}
+		w += " AND (" + strings.Join(conds, " OR ") + ")"
 	}
-	return out
+	return w
+}
+
+// trafficSource selects lookups, site names and web hosts with the device
+// key (dev), its address (ip), the home (net), the name asked for (dom) and
+// the time.
+func trafficSource(secs int, f filter) string {
+	return fmt.Sprintf(`SELECT if(fields['src_mac'] != '', fields['src_mac'], fields['src_ip']) AS dev, fields['src_ip'] AS ip, fields['net_id'] AS net,
+		trimRight(lower(multiIf(fields['dns_query'] != '', fields['dns_query'], fields['tls_sni'] != '', fields['tls_sni'], fields['http_host'])), '.') AS dom,
+		_time AS t, sourcetype AS st
+		FROM events
+		WHERE "index" IN ('dns', 'ids') AND sourcetype IN ('dns:query', 'suricata:dns', 'suricata:tls', 'suricata:http')
+		  AND _time > now64(3) - INTERVAL %d SECOND AND fields['src_ip'] != ''%s`, secs, f.where())
 }
 
 // selfAddrs returns this computer's main home-network address and all its
-// own addresses, so its lookups show as one device.
+// own addresses.
 func selfAddrs() (string, map[string]bool) {
 	all := map[string]bool{"127.0.0.1": true, "::1": true}
 	main := ""
@@ -110,6 +132,97 @@ func selfAddrs() (string, map[string]bool) {
 		main = "127.0.0.1"
 	}
 	return main, all
+}
+
+// normKey turns old records (no hardware address) of this computer into
+// "self".
+func normKey(dev string, self map[string]bool) string {
+	if self[dev] {
+		return "self"
+	}
+	return dev
+}
+
+// namer finds a device's name: one a person gave it in that home, then the
+// device inventory (matched by hardware address), then its maker.
+type namer struct {
+	s      *Server
+	host   string
+	byMAC  map[string][2]string // mac -> name, vendor
+	byIP   map[string][2]string
+	vendor map[string]string
+}
+
+func (s *Server) newNamer(ctx context.Context) *namer {
+	n := &namer{s: s, byMAC: map[string][2]string{}, byIP: map[string][2]string{}, vendor: map[string]string{}}
+	n.host, _ = os.Hostname()
+	if assets, err := s.Store.ListAssets(ctx); err == nil {
+		for _, a := range assets {
+			v := [2]string{firstNonEmpty(a.Label, a.Hostname), a.Vendor}
+			if m := strings.ToLower(a.MAC); m != "" {
+				n.byMAC[m] = v
+			}
+			n.byIP[a.IP] = v
+		}
+	}
+	return n
+}
+
+type devName struct {
+	Name    string `json:"name"`
+	Named   bool   `json:"named"` // a person named it
+	Vendor  string `json:"vendor,omitempty"`
+	Private bool   `json:"private,omitempty"`
+}
+
+func (n *namer) name(home, key, ip string) devName {
+	if key == "self" {
+		return devName{Name: "This computer (" + n.host + ")", Named: true}
+	}
+	if n.s.Homes != nil && home != "" {
+		if h := n.s.Homes.Get(home); h != nil && h.Names[key] != "" {
+			d := devName{Name: h.Names[key], Named: true}
+			d.Vendor, d.Private = n.maker(key)
+			return d
+		}
+	}
+	var d devName
+	if reMAC.MatchString(key) {
+		if v, ok := n.byMAC[key]; ok {
+			d.Name, d.Vendor = v[0], v[1]
+		}
+		if d.Vendor == "" {
+			d.Vendor, d.Private = n.maker(key)
+		}
+	} else if v, ok := n.byIP[key]; ok {
+		d.Name, d.Vendor = v[0], v[1]
+	}
+	if d.Name == "" {
+		switch {
+		case d.Private:
+			d.Name = "Phone, tablet or laptop (" + ip + ")"
+		case d.Vendor != "":
+			d.Name = d.Vendor + " device (" + ip + ")"
+		default:
+			d.Name = ip
+		}
+	}
+	return d
+}
+
+func (n *namer) maker(mac string) (string, bool) {
+	if !reMAC.MatchString(mac) {
+		return "", false
+	}
+	if homenet.Private(mac) {
+		return "private address", true
+	}
+	if v, ok := n.vendor[mac]; ok {
+		return v, false
+	}
+	v := recon.VendorForMAC(mac)
+	n.vendor[mac] = v
+	return v, false
 }
 
 // threats returns which of the domains are on a threat feed.
@@ -143,71 +256,90 @@ type svcCount struct {
 }
 
 type trafficDevice struct {
+	Key        string           `json:"key"`
 	IP         string           `json:"ip"`
-	Name       string           `json:"name"`
-	Vendor     string           `json:"vendor,omitempty"`
+	Home       string           `json:"home"`
+	HomeName   string           `json:"home_name,omitempty"`
 	MAC        string           `json:"mac,omitempty"`
-	Known      bool             `json:"known"`
 	Lookups    int64            `json:"lookups"`
 	Sites      int              `json:"sites"`
 	Last       string           `json:"last"`
 	Threats    int              `json:"threats"`
 	Services   []svcCount       `json:"services"`
 	Categories map[string]int64 `json:"categories"`
+	devName
+}
+
+func homeParam(r *http.Request) (string, bool) {
+	h := r.URL.Query().Get("home")
+	if h == "" || h == "all" {
+		return "all", true
+	}
+	return h, reHome.MatchString(h)
+}
+
+func (s *Server) homeName(id string) string {
+	if s.Homes != nil {
+		if h := s.Homes.Get(id); h != nil {
+			return h.Name
+		}
+	}
+	return ""
 }
 
 func (s *Server) handleTrafficDevices(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	home, ok := homeParam(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "unknown home")
+		return
+	}
 	secs := trafficRange(r)
-	sql := fmt.Sprintf(`SELECT ip, dom, count(), `+isoTime+` FROM (%s) WHERE dom != '' GROUP BY ip, dom ORDER BY count() DESC LIMIT 100000`, "max(t)", trafficSource(secs))
+	sql := fmt.Sprintf(`SELECT dev, dom, count(), `+isoTime+`, argMax(ip, t), argMax(net, t) FROM (%s) WHERE dom != '' GROUP BY dev, dom ORDER BY count() DESC LIMIT 100000`, "max(t)", trafficSource(secs, filter{home: home}))
 	res, err := s.Store.Query(ctx, sql)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	names := s.deviceNames(ctx)
-	selfIP, self := selfAddrs()
+	nm := s.newNamer(ctx)
+	_, self := selfAddrs()
 	devs := map[string]*trafficDevice{}
+	lastSeen := map[string]string{}
 	svcs := map[string]map[string]*svcCount{}
 	allSvc := map[string]*svcCount{}
 	var doms []string
 	seen := map[string]bool{}
 	type row struct {
-		ip, dom string
-		n       int64
+		key, dom string
 	}
 	var rows []row
 	for _, x := range res.Rows {
-		ip, dom, last := fmt.Sprint(x[0]), fmt.Sprint(x[1]), fmt.Sprint(x[3])
-		if self[ip] {
-			ip = selfIP
-		}
+		key, dom, last, ip, net := normKey(fmt.Sprint(x[0]), self), fmt.Sprint(x[1]), fmt.Sprint(x[3]), fmt.Sprint(x[4]), fmt.Sprint(x[5])
 		n := toInt64(x[2])
-		rows = append(rows, row{ip, dom, n})
+		rows = append(rows, row{key, dom})
 		if !seen[dom] {
 			seen[dom] = true
 			doms = append(doms, dom)
 		}
-		d := devs[ip]
+		d := devs[key]
 		if d == nil {
-			nm := names[ip]
-			d = &trafficDevice{IP: ip, Name: firstNonEmpty(nm.Name, nm.Vendor, ip), Vendor: nm.Vendor, MAC: nm.MAC, Known: nm.Known, Categories: map[string]int64{}}
-			devs[ip], svcs[ip] = d, map[string]*svcCount{}
+			d = &trafficDevice{Key: key, Categories: map[string]int64{}}
+			devs[key], svcs[key] = d, map[string]*svcCount{}
+		}
+		if last > lastSeen[key] {
+			lastSeen[key], d.IP, d.Home = last, ip, net
 		}
 		d.Lookups += n
-		if last > d.Last {
-			d.Last = last
-		}
 		sv := netdns.Classify(dom)
 		if sv.Category == "Local" {
 			continue
 		}
 		d.Sites++
 		d.Categories[sv.Category] += n
-		c := svcs[ip][sv.Name]
+		c := svcs[key][sv.Name]
 		if c == nil {
 			c = &svcCount{Name: sv.Name, Category: sv.Category}
-			svcs[ip][sv.Name] = c
+			svcs[key][sv.Name] = c
 		}
 		c.Count += n
 		c.Sites++
@@ -222,13 +354,19 @@ func (s *Server) handleTrafficDevices(w http.ResponseWriter, r *http.Request) {
 	bad := s.threats(ctx, doms)
 	for _, x := range rows {
 		if bad[x.dom] {
-			devs[x.ip].Threats++
+			devs[x.key].Threats++
 		}
 	}
 	out := make([]*trafficDevice, 0, len(devs))
 	var total int64
-	for ip, d := range devs {
-		d.Services = topSvc(svcs[ip], 8)
+	for key, d := range devs {
+		d.Last = lastSeen[key]
+		d.Services = topSvc(svcs[key], 8)
+		d.devName = nm.name(d.Home, key, d.IP)
+		d.HomeName = s.homeName(d.Home)
+		if reMAC.MatchString(key) {
+			d.MAC = key
+		}
 		total += d.Lookups
 		out = append(out, d)
 	}
@@ -261,20 +399,14 @@ func toInt64(v any) int64 {
 
 func (s *Server) handleTrafficDevice(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	ip, err := netip.ParseAddr(r.PathValue("ip"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "not an address")
+	key := strings.ToLower(r.PathValue("key"))
+	home, ok := homeParam(r)
+	if !validKey(key) || !ok {
+		writeError(w, http.StatusBadRequest, "unknown device or home")
 		return
 	}
 	secs := trafficRange(r)
-	ips := []string{ip.String()}
-	if selfIP, self := selfAddrs(); ip.String() == selfIP {
-		ips = ips[:0]
-		for a := range self {
-			ips = append(ips, a)
-		}
-	}
-	src := trafficSource(secs, ips...)
+	src := trafficSource(secs, filter{home: home, keys: []string{key}})
 	res, err := s.Store.Query(ctx, fmt.Sprintf(`SELECT dom, count(), `+isoTime+`, `+isoTime+`, groupUniqArray(st) FROM (%s) WHERE dom != '' GROUP BY dom ORDER BY count() DESC LIMIT 2000`, "min(t)", "max(t)", src))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -343,50 +475,185 @@ func (s *Server) handleTrafficDevice(w http.ResponseWriter, r *http.Request) {
 			hours = append(hours, map[string]any{"t": fmt.Sprint(x[0]), "n": toInt64(x[1])})
 		}
 	}
-	nm := s.deviceNames(ctx)[ip.String()]
-	writeJSON(w, http.StatusOK, map[string]any{"ip": ip.String(), "name": firstNonEmpty(nm.Name, nm.Vendor, ip.String()), "vendor": nm.Vendor, "mac": nm.MAC,
-		"domains": doms, "services": topSvc(svc, 100), "activity": hours, "bucket_s": bucket})
+	ip, net := key, home
+	if lr, err := s.Store.Query(ctx, fmt.Sprintf(`SELECT argMax(ip, t), argMax(net, t) FROM (%s)`, src)); err == nil && len(lr.Rows) > 0 {
+		ip, net = fmt.Sprint(lr.Rows[0][0]), fmt.Sprint(lr.Rows[0][1])
+	}
+	dn := s.newNamer(ctx).name(net, key, ip)
+	mac := ""
+	if reMAC.MatchString(key) {
+		mac = key
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"key": key, "ip": ip, "home": net, "home_name": s.homeName(net), "name": dn.Name, "named": dn.Named,
+		"vendor": dn.Vendor, "private": dn.Private, "mac": mac, "domains": doms, "services": topSvc(svc, 100), "activity": hours, "bucket_s": bucket})
 }
 
 func (s *Server) handleTrafficRecent(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	ip := ""
-	if v := r.URL.Query().Get("ip"); v != "" {
-		a, err := netip.ParseAddr(v)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "not an address")
-			return
+	home, ok := homeParam(r)
+	f := filter{home: home}
+	if k := strings.ToLower(r.URL.Query().Get("key")); k != "" {
+		if !validKey(k) {
+			ok = false
 		}
-		ip = a.String()
+		f.keys = []string{k}
 	}
-	var ips []string
-	selfIP, self := selfAddrs()
-	if ip == selfIP {
-		for a := range self {
-			ips = append(ips, a)
-		}
-	} else if ip != "" {
-		ips = []string{ip}
+	if !ok {
+		writeError(w, http.StatusBadRequest, "unknown device or home")
+		return
 	}
-	res, err := s.Store.Query(ctx, fmt.Sprintf(`SELECT `+isoTime+`, ip, dom, st FROM (%s) WHERE dom != '' ORDER BY t DESC LIMIT 80`, "t", trafficSource(3600, ips...)))
+	res, err := s.Store.Query(ctx, fmt.Sprintf(`SELECT `+isoTime+`, dev, ip, net, dom, st FROM (%s) WHERE dom != '' ORDER BY t DESC LIMIT 80`, "t", trafficSource(3600, f)))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	names := s.deviceNames(ctx)
+	nm := s.newNamer(ctx)
+	_, self := selfAddrs()
 	out := make([]map[string]any, 0, len(res.Rows))
 	for _, x := range res.Rows {
-		d, a := fmt.Sprint(x[2]), fmt.Sprint(x[1])
+		key, ip, net, d := normKey(fmt.Sprint(x[1]), self), fmt.Sprint(x[2]), fmt.Sprint(x[3]), fmt.Sprint(x[4])
 		sv := netdns.Classify(d)
-		nm := names[a]
-		out = append(out, map[string]any{"time": fmt.Sprint(x[0]), "ip": a, "device": firstNonEmpty(nm.Name, nm.Vendor, a), "domain": d, "service": sv.Name, "category": sv.Category, "source": fmt.Sprint(x[3])})
+		out = append(out, map[string]any{"time": fmt.Sprint(x[0]), "key": key, "ip": ip, "home": net, "device": nm.name(net, key, ip).Name,
+			"domain": d, "service": sv.Name, "category": sv.Category, "source": fmt.Sprint(x[5])})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"recent": out})
 }
 
+// handleTrafficHomes lists the homes this computer has been on, with how
+// many devices use Daru in each, and where it is now.
+func (s *Server) handleTrafficHomes(w http.ResponseWriter, r *http.Request) {
+	cur := homenet.Current()
+	counts := map[string][2]int64{}
+	q := `SELECT fields['net_id'] AS net, uniqExact(if(fields['src_mac'] != '', fields['src_mac'], fields['src_ip'])), count()
+		FROM events WHERE "index" = 'dns' AND sourcetype = 'dns:query' AND _time > now64(3) - INTERVAL 7 DAY
+		  AND fields['net_id'] != '' AND fields['src_mac'] != 'self' GROUP BY net`
+	if res, err := s.Store.Query(r.Context(), q); err == nil {
+		for _, x := range res.Rows {
+			counts[fmt.Sprint(x[0])] = [2]int64{toInt64(x[1]), toInt64(x[2])}
+		}
+	}
+	type homeOut struct {
+		homenet.Home
+		Here    bool  `json:"here"`
+		Devices int64 `json:"devices"`
+		Lookups int64 `json:"lookups"`
+	}
+	var homes []homeOut
+	if s.Homes != nil {
+		if cur.ID != "" {
+			s.Homes.Seen(r.Context(), cur)
+		}
+		for _, h := range s.Homes.List() {
+			c := counts[h.ID]
+			homes = append(homes, homeOut{Home: h, Here: h.ID == cur.ID, Devices: c[0], Lookups: c[1]})
+		}
+	}
+	phone := map[string]any{"listen": os.Getenv("DARU_LAN_LISTEN"), "allowed_here": false}
+	if cur.Subnet != "" {
+		if a, err := netip.ParseAddr(cur.SelfIP); err == nil {
+			for _, p := range strings.Split(os.Getenv("DARU_LAN_ALLOW"), ",") {
+				if pr, err := netip.ParsePrefix(strings.TrimSpace(p)); err == nil && pr.Contains(a) {
+					phone["allowed_here"] = true
+				}
+			}
+		}
+		if _, port, err := net.SplitHostPort(os.Getenv("DARU_LAN_LISTEN")); err == nil {
+			phone["url"] = "https://" + cur.SelfIP + ":" + port
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"current": cur, "current_name": s.homeName(cur.ID), "homes": homes, "phone": phone})
+}
+
+func (s *Server) handleTrafficRenameHome(w http.ResponseWriter, r *http.Request) {
+	if s.Homes == nil {
+		writeError(w, http.StatusServiceUnavailable, "homes are off")
+		return
+	}
+	var in struct {
+		Name string `json:"name"`
+	}
+	if err := readJSON(r, &in, 4096); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+	if err := s.Homes.Rename(r.Context(), r.PathValue("id"), in.Name); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.audit(r, "home.rename", sessionFrom(r.Context()).Username, "home", r.PathValue("id"), "name", in.Name)
+	writeJSON(w, http.StatusOK, map[string]any{"saved": true})
+}
+
+func (s *Server) handleTrafficNameDevice(w http.ResponseWriter, r *http.Request) {
+	if s.Homes == nil {
+		writeError(w, http.StatusServiceUnavailable, "homes are off")
+		return
+	}
+	var in struct {
+		Home string `json:"home"`
+		Key  string `json:"key"`
+		Name string `json:"name"`
+	}
+	if err := readJSON(r, &in, 4096); err != nil || !validKey(strings.ToLower(in.Key)) || in.Key == "self" {
+		writeError(w, http.StatusBadRequest, "pick a device")
+		return
+	}
+	if err := s.Homes.NameDevice(r.Context(), in.Home, strings.ToLower(in.Key), in.Name); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.audit(r, "device.name", sessionFrom(r.Context()).Username, "home", in.Home, "device", in.Key, "name", in.Name)
+	writeJSON(w, http.StatusOK, map[string]any{"saved": true})
+}
+
+// handleTrafficAllowPhone lets phones on the current network open Daru: it
+// adds the network to DARU_LAN_ALLOW (turning phone access on if needed)
+// and this computer's address here to the certificate. Daru must restart.
+func (s *Server) handleTrafficAllowPhone(w http.ResponseWriter, r *http.Request) {
+	cur := homenet.Current()
+	pr, err := netip.ParsePrefix(cur.Subnet)
+	if err != nil || !pr.Addr().IsPrivate() {
+		writeError(w, http.StatusBadRequest, "this computer is not on a home network right now")
+		return
+	}
+	vals, err := control.DaruValues()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var allow []string
+	for _, p := range strings.Split(vals["DARU_LAN_ALLOW"], ",") {
+		if p = strings.TrimSpace(p); p != "" && p != pr.String() {
+			allow = append(allow, p)
+		}
+	}
+	allow = append(allow, pr.String())
+	set := map[string]string{"DARU_LAN_ALLOW": strings.Join(allow, ",")}
+	if vals["DARU_LAN_LISTEN"] == "" {
+		set["DARU_LAN_LISTEN"] = "0.0.0.0:8443"
+	}
+	if err := control.SaveDaru(set); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	certNote := ""
+	if os.Getenv("DARU_LAN_CERT") == "" {
+		home, _ := os.UserHomeDir()
+		if added, err := addCertIP(home+"/.daru/tls", cur.SelfIP); err != nil {
+			certNote = "The certificate was not updated (" + err.Error() + "); open Daru by name, https://" + hostName() + ".local:8443."
+		} else if added {
+			certNote = "Added " + cur.SelfIP + " to the certificate."
+		}
+	}
+	s.audit(r, "phone.allow", sessionFrom(r.Context()).Username, "network", pr.String())
+	writeJSON(w, http.StatusOK, map[string]any{"saved": true, "restart_needed": true, "network": pr.String(), "cert": certNote})
+}
+
+func hostName() string { h, _ := os.Hostname(); return h }
+
 func (s *Server) handleTrafficStatus(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"ids": os.Getenv("DARU_IDS") != "0"}
-	if _, err := os.Stat(firstNonEmpty(os.Getenv("DARU_IDS_EVE"), "/var/log/suricata/eve.json")); err != nil { // #nosec G703 -- path is Daru's own settings file or a configured file
+	if _, err := os.Stat(firstNonEmpty(os.Getenv("DARU_IDS_EVE"), "/var/log/suricata/eve.json")); err != nil { // #nosec G703 -- a configured log file
 		out["ids"] = false
 	}
 	listen := os.Getenv("DARU_DNS_LISTEN")
@@ -399,33 +666,16 @@ func (s *Server) handleTrafficStatus(w http.ResponseWriter, r *http.Request) {
 		port = p
 	}
 	out["dns_port"] = port
-	// This computer's home-network addresses and the firewall zone, for the
-	// setup steps.
-	var lan []map[string]string
-	ifs, _ := net.Interfaces()
-	for _, i := range ifs {
-		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-		addrs, _ := i.Addrs()
-		for _, a := range addrs {
-			p, err := netip.ParsePrefix(a.String())
-			if err != nil || !p.Addr().Is4() || !p.Addr().IsPrivate() {
-				continue
-			}
-			zone := ""
-			if b, err := exec.CommandContext(r.Context(), "firewall-cmd", "--get-zone-of-interface="+i.Name).Output(); err == nil { // #nosec G204 -- fixed program; the interface name comes from the system
-				zone = strings.TrimSpace(string(b))
-			}
-			lan = append(lan, map[string]string{"iface": i.Name, "ip": p.Addr().String(), "zone": zone})
+	cur := homenet.Current()
+	out["current"] = cur
+	zone := ""
+	if cur.Iface != "" {
+		if b, err := exec.CommandContext(r.Context(), "firewall-cmd", "--get-zone-of-interface="+cur.Iface).Output(); err == nil { // #nosec G204 -- fixed program; the interface name comes from the routing table
+			zone = strings.TrimSpace(string(b))
 		}
 	}
-	out["lan"] = lan
+	out["lan"] = []map[string]string{{"iface": cur.Iface, "ip": cur.SelfIP, "zone": zone}}
 	if port != "53" {
-		zone := ""
-		if len(lan) > 0 {
-			zone = lan[0]["zone"]
-		}
 		z := ""
 		if zone != "" {
 			z = " --zone=" + zone

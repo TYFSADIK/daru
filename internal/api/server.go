@@ -26,6 +26,7 @@ import (
 	"github.com/TYFSADIK/daru/internal/ai"
 	"github.com/TYFSADIK/daru/internal/auth"
 	"github.com/TYFSADIK/daru/internal/control"
+	"github.com/TYFSADIK/daru/internal/homenet"
 	"github.com/TYFSADIK/daru/internal/ingest"
 	"github.com/TYFSADIK/daru/internal/netdns"
 	"github.com/TYFSADIK/daru/internal/search"
@@ -67,6 +68,8 @@ type Server struct {
 	Control *control.Center
 	// DNS is the network DNS server; nil when off.
 	DNS *netdns.Server
+	// Homes remembers the home networks this computer visits.
+	Homes *homenet.Registry
 	// LAN is the HTTPS entrance for phones at home; nil when off.
 	LAN *LANInfo
 

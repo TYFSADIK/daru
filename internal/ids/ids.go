@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/TYFSADIK/daru/internal/homenet"
 	"github.com/TYFSADIK/daru/internal/store"
 )
 
@@ -266,6 +267,13 @@ func (r *Reader) parse(ctx context.Context, line []byte) (store.Event, bool) {
 	case e.Flow != nil:
 		f["bytes_out"], f["bytes_in"], f["flow_state"] = strconv.FormatInt(e.Flow.BytesToServer, 10), strconv.FormatInt(e.Flow.BytesToClient, 10), e.Flow.State
 		raw = fmt.Sprintf("FLOW %s:%d -> %s:%d %s %s, %d bytes out, %d in", e.SrcIP, e.SrcPort, e.DestIP, e.DestPort, e.Proto, e.AppProto, e.Flow.BytesToServer, e.Flow.BytesToClient)
+	}
+	// Which home this was seen in, and which device (by hardware address).
+	if n := homenet.Current(); n.ID != "" {
+		f["net_id"], f["net_name"] = n.ID, n.SSID
+	}
+	if e.SrcIP != "" {
+		f["src_mac"] = homenet.DeviceKey(e.SrcIP)
 	}
 	for k, v := range f {
 		if v == "" || v == "0" && k != "alert_severity" {

@@ -791,3 +791,5 @@ tr.clickable:focus-visible td { outline: 2px solid var(--accent); outline-offset
 .cat-gaming { --who: #6e56cf; } .cat-system { --who: #8d8d8d; } .cat-smart-home { --who: #ffb224; } .cat-ads-and-tracking { --who: #ca244d; }
 .cat-network { --who: #6f6e77; } .cat-reading { --who: #978365; } .cat-money { --who: #30a46c; } .cat-cloud-storage { --who: #0d74ce; }
 .cat-local { --who: #c2c2c2; } .cat-other { --who: #b4b4b4; }
+.who-here { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 8px 12px; margin: 6px 0; border-radius: var(--radius); background: var(--panel-2); font-size: 14px; }
+.who-steps { margin: 6px 0 4px 18px; padding: 0; display: grid; gap: 3px; }
