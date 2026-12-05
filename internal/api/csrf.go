@@ -18,11 +18,19 @@ const csrfHeader = "X-Daru-CSRF"
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
+		frameSrc, perms := "", "camera=(), microphone=(), geolocation=()"
+		if o := worldViewOrigins(s.WorldViewURL); len(o) > 0 {
+			// The world view page embeds God's Eye View; it may use the
+			// microphone (voice questions) and location when the user allows.
+			q := `"` + strings.Join(o, `" "`) + `"`
+			frameSrc = "; frame-src " + strings.Join(o, " ")
+			perms = "camera=(), microphone=(self " + q + "), geolocation=(self " + q + ")"
+		}
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"+frameSrc)
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		h.Set("Permissions-Policy", perms)
 		if s.Secure {
 			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}
@@ -42,7 +50,7 @@ func newCSRFToken() (string, error) {
 // setCSRFCookie issues a fresh CSRF token cookie. The cookie is readable
 // by same origin JavaScript on purpose: the UI reads it and sends it back
 // as a header, which a cross origin page cannot do.
-func (s *Server) setCSRFCookie(w http.ResponseWriter) (string, error) {
+func (s *Server) setCSRFCookie(w http.ResponseWriter, r *http.Request) (string, error) {
 	tok, err := newCSRFToken()
 	if err != nil {
 		return "", err
@@ -52,7 +60,7 @@ func (s *Server) setCSRFCookie(w http.ResponseWriter) (string, error) {
 		Value:    tok,
 		Path:     "/",
 		HttpOnly: false,
-		Secure:   s.Secure,
+		Secure:   s.secureFor(r),
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   int((12 * time.Hour).Seconds()),
 	})
@@ -65,7 +73,7 @@ func (s *Server) ensureCSRFCookie(w http.ResponseWriter, r *http.Request) string
 	if c, err := r.Cookie(csrfCookie); err == nil && len(c.Value) >= 20 {
 		return c.Value
 	}
-	tok, err := s.setCSRFCookie(w)
+	tok, err := s.setCSRFCookie(w, r)
 	if err != nil {
 		return ""
 	}

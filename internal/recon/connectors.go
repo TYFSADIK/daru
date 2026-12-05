@@ -122,6 +122,7 @@ func init() {
 			{"full", "All 65535 ports"},
 			{"service", "Service and version detection"},
 			{"vuln", "Run nmap's vuln NSE scripts"},
+			{"cve", "Match each service version to published vulnerabilities (CVEs, needs internet)"},
 			{"discovery", "Ping sweep, no port scan"},
 		},
 		build: func(c *Connector, r Request) ([]string, error) {
@@ -143,6 +144,8 @@ func init() {
 				args = append(args, "-T4", "-sV", "--top-ports", "1000")
 			case "vuln":
 				args = append(args, "-T4", "-sV", "--script", "vuln", "--top-ports", "1000")
+			case "cve":
+				args = append(args, "-T4", "-sV", "--script", "vulners", "--script-args", "mincvss=4.0", "--top-ports", "1000")
 			case "discovery":
 				args = append(args, "-sn")
 			default:
@@ -239,8 +242,9 @@ func init() {
 			}
 			return []string{"-S", "-p", port, "-c", "5", r.Target}, nil
 		},
-		parse:  parseHping3,
-		verify: verifyName("hping3"),
+		parse: parseHping3,
+		// hping3 calls itself "hping" in its help text.
+		verify: verifyName("hping3", "usage: hping"),
 	})
 
 	// ---- Service enumeration ----
@@ -455,8 +459,9 @@ func init() {
 			}
 			return []string{"--jsonfile", "/dev/stdout", "--quiet", "--color", "0", t}, nil
 		},
-		parse:  parseTestssl,
-		verify: verifyName("testssl"),
+		parse: parseTestssl,
+		// testssl treats -h as a missing URI; --version prints its banner.
+		verify: verifyHelpContains("--version", "testssl"),
 	})
 
 	// ---- Traffic & protocol analysis ----

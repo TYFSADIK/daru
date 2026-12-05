@@ -81,10 +81,10 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u *auth.Us
 		return err
 	}
 	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- Secure follows DARU_SECURE_COOKIES (plain HTTP on localhost by default)
-		Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, Secure: s.Secure,
+		Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, Secure: s.secureFor(r),
 		SameSite: http.SameSiteLaxMode, MaxAge: int((12 * time.Hour).Seconds()),
 	})
-	if _, err := s.setCSRFCookie(w); err != nil {
+	if _, err := s.setCSRFCookie(w, r); err != nil {
 		s.Log.Warn("could not issue csrf token", "err", err)
 	}
 	return nil

@@ -144,16 +144,45 @@ cd daru
 ./install.sh
 ```
 
-To also install the security scanners (nmap, masscan, nuclei, and the rest) in
-the same step, add `--with-tools`:
+On Linux with systemd, that one command sets up everything, one step after
+another, with no root needed:
 
-```bash
-./install.sh --with-tools
-```
+1. Go (if missing) and the Daru binary
+2. The ClickHouse database (an existing one, Docker, or a copy in your home folder)
+3. Daru as a service that starts with the computer
+4. Node.js and the God's Eye View globe
+5. The Hermes and OpenClaw AI agents
+6. The Ollama, llama.cpp and vLLM local model servers
+7. If you say yes, the parts that need your password once: the security
+   scanners and the Suricata network monitor
 
-By default the installer sets up only Daru itself. The scanners are dual-use
-tools that need your package manager and root, so they are opt-in: either pass
-`--with-tools` above or run `./scripts/install-recon-tools.sh` later.
+A step that fails does not stop the rest; the summary lists it and you can
+retry from Daru. Options:
+
+| Option | What it does |
+| --- | --- |
+| `--minimal` | Only Daru and its database |
+| `--no-ai` | Skip the agents and model servers |
+| `--no-vllm` | Skip vLLM (a few GB) |
+| `--no-root` | Never ask for your password |
+| `--with-tools` | Install the scanners without asking |
+| `--no-clickhouse` | Skip the database step |
+
+### Control center
+
+After installing, everything is run from Daru itself, under **Settings,
+Control center**:
+
+- **Components:** install, update, uninstall, start, stop, and start with
+  the computer, for every model server, agent and app, with live progress,
+  settings and logs.
+- **Local models:** download Ollama models by name, or any GGUF file from a
+  Hugging Face repository for llama.cpp. While a server runs, its models
+  join the agents' AI models list by themselves (as `ollama/<model>`,
+  `llamacpp/<model>`, `vllm/<model>`).
+- **Daru settings:** every Daru option (features, phone access, scans,
+  syslog, sign-in, database) with a restart button. The previous file is
+  kept as `daru.env.previous`.
 
 **Windows (PowerShell):**
 
@@ -163,9 +192,10 @@ cd daru
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-The installer builds Daru (installing a Go toolchain if you do not have one),
-starts ClickHouse with Docker if it is available, generates admin and database
-passwords into `~/.daru/daru.env`, and prints your login. Then:
+On other systems the installer builds Daru (installing a Go toolchain if you
+do not have one), starts ClickHouse with Docker if it is available, generates
+admin and database passwords into `~/.daru/daru.env`, and prints your login.
+Without systemd, start Daru yourself:
 
 ```bash
 set -a; . ~/.daru/daru.env; set +a

@@ -157,7 +157,11 @@ func parseArpScan(text string) (map[string]string, map[string]string) {
 	return macs, vendors
 }
 
-var arpScanLineRe = regexp.MustCompile(`(?m)^(\d+\.\d+\.\d+\.\d+)\s+([0-9a-fA-F:]{17})\s*(.*)$`)
+// arpScanLineRe matches one arp-scan result line. Only spaces and tabs may
+// separate the columns: \s would also match a newline, and a line with no
+// vendor would then take the next line (another host, or the "N packets
+// received by filter" summary) as its vendor.
+var arpScanLineRe = regexp.MustCompile(`(?m)^(\d+\.\d+\.\d+\.\d+)[ \t]+([0-9a-fA-F:]{17})[ \t]*([^\r\n]*)$`)
 
 // buildDevices is the pure core of discovery: it turns an ARP map into device
 // findings for the in-scope networks. Separated from the exec call so it can

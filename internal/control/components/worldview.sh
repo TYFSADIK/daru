@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# God's Eye View: the live 3D globe on Daru's World view page.
+. "$(dirname "$0")/lib.sh"
+DIR="${GEV_DIR:-$HOME/gods-eye-view}"
+NODE="$OPT/node/bin"
+case "${1:-status}" in
+install)
+  [ -x "$NODE/node" ] || bash "$(dirname "$0")/node.sh" install
+  have git || die "git is needed (Fedora: sudo dnf install git; Debian/Ubuntu: sudo apt install git)"
+  if [ -d "$DIR/.git" ]; then say "Updating $DIR"; git -C "$DIR" pull --ff-only
+  else git clone --depth 1 https://github.com/bilawalsidhu/gods-eye-view.git "$DIR"; fi
+  say "Installing its packages (a few minutes)"
+  (cd "$DIR" && PATH="$NODE:$PATH" npm ci --no-audit --no-fund)
+  env_default worldview HOST 127.0.0.1
+  env_default worldview PORT 4173
+  env_default worldview GEV_EMBED_FRAME_ANCESTORS "http://127.0.0.1:8088 http://localhost:8088"
+  # The old unit name from before the control center.
+  systemctl --user disable --now gods-eye-view.service 2>/dev/null || true
+  rm -f "$UNITS/gods-eye-view.service"
+  write_unit worldview "God's Eye View globe" "/bin/sh -c 'exec \"$NODE/npm\" run dev -- --host \"\$HOST\" --port \"\$PORT\" --strictPort'" "WorkingDirectory=$DIR
+Environment=PATH=$NODE:/usr/local/bin:/usr/bin"
+  systemctl --user enable --now daru-worldview.service
+  say "God's Eye View is running on 127.0.0.1:4173"
+  ;;
+uninstall) remove_unit worldview; rm -rf "$DIR"; say "God's Eye View removed" ;;
+version) [ -f "$DIR/package.json" ] && python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$DIR/package.json" ;;
+status)
+  [ -f "$DIR/package.json" ] && [ -d "$DIR/node_modules" ] && echo installed=yes || echo installed=no
+  unit_status worldview
+  ;;
+*) die "usage: $0 install|uninstall|status|version" ;;
+esac

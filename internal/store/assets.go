@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"net"
 	"sort"
 	"strings"
 )
@@ -19,6 +20,9 @@ type Asset struct {
 	Source    string `json:"source"`
 	FirstSeen string `json:"first_seen"`
 	LastSeen  string `json:"last_seen"`
+	Label     string `json:"label"`
+	Trusted   bool   `json:"trusted"`
+	Notes     string `json:"notes"`
 }
 
 // UpsertAssetsFromFindings records host-kind findings as inventory assets,
@@ -52,7 +56,21 @@ func (s *Store) upsertAsset(ctx context.Context, a Asset) error {
 	prev, _ := s.getAsset(ctx, a.IP)
 	incomingPorts := a.OpenPorts // the ports this scan actually observed
 	firstSeen := "now64(3)"
+	// A device whose address changed (DHCP) is recognised by its MAC, so
+	// it keeps its name and trust instead of being reported as new.
+	var moved *Asset
+	if prev == nil && a.MAC != "" {
+		moved, _ = s.assetByMAC(ctx, a.MAC, a.IP)
+		if moved != nil {
+			a.Label, a.Trusted, a.Notes = moved.Label, moved.Trusted, moved.Notes
+			a.Vendor = firstNonEmpty(a.Vendor, moved.Vendor)
+			a.Hostname = firstNonEmpty(a.Hostname, moved.Hostname)
+			a.OS = firstNonEmpty(a.OS, moved.OS)
+			firstSeen = quoteTime(moved.FirstSeen)
+		}
+	}
 	if prev != nil {
+		a.Label, a.Trusted, a.Notes = prev.Label, prev.Trusted, prev.Notes
 		firstSeen = quoteTime(prev.FirstSeen)
 		a.MAC = firstNonEmpty(a.MAC, prev.MAC)
 		a.Vendor = firstNonEmpty(a.Vendor, prev.Vendor)
@@ -62,12 +80,40 @@ func (s *Store) upsertAsset(ctx context.Context, a Asset) error {
 		a.OpenPorts = unionPorts(prev.OpenPorts, incomingPorts)
 	}
 	sql := fmt.Sprintf(`INSERT INTO assets
-		(ip, mac, vendor, hostname, os, open_ports, status, source, first_seen, last_seen, updated_at)
-		VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, now64(3), now64(3))`,
+		(ip, mac, vendor, hostname, os, open_ports, status, source, first_seen, last_seen, updated_at, label, trusted, notes)
+		VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, now64(3), now64(3), %s, %d, %s)`,
 		quote(a.IP), quote(a.MAC), quote(a.Vendor), quote(a.Hostname), quote(a.OS),
-		quote(a.OpenPorts), quote(a.Status), quote(a.Source), firstSeen)
+		quote(a.OpenPorts), quote(a.Status), quote(a.Source), firstSeen, quote(a.Label), boolInt(a.Trusted), quote(a.Notes))
 	if err := s.exec(ctx, sql); err != nil {
 		return err
+	}
+	name := a.IP
+	if a.Label != "" {
+		name = a.Label + " (" + a.IP + ")"
+	} else if a.Hostname != "" {
+		name = a.IP + " (" + a.Hostname + ")"
+	}
+	if moved != nil {
+		// Known hardware on a new address: note it quietly, never as new.
+		if !moved.Trusted {
+			_ = s.InsertNotable(ctx, NotableEvent{
+				RuleName: "Device changed address", Severity: "info", Entity: a.IP,
+				Detail: fmt.Sprintf("%s moved from %s to %s (same MAC %s)", firstNonEmpty(moved.Label, moved.Hostname, "A device"), moved.IP, a.IP, a.MAC),
+			})
+		}
+		return nil
+	}
+	if prev != nil && prev.Status == "down" {
+		_ = s.InsertNotable(ctx, NotableEvent{
+			RuleName: "Device back online", Severity: "info", Entity: a.IP,
+			Detail: name + " is answering again after being offline.",
+		})
+	}
+	if prev != nil && prev.OS != "" && a.OS != prev.OS && !strings.Contains(prev.OS+incomingOS(a), "?") && incomingOS(a) != "" {
+		_ = s.InsertNotable(ctx, NotableEvent{
+			RuleName: "Device type changed", Severity: "low", Entity: a.IP,
+			Detail: fmt.Sprintf("%s was identified as %q and is now %q. A different device may be using this address.", name, prev.OS, a.OS),
+		})
 	}
 	// A genuinely new device on the network is a notable security event.
 	if prev == nil {
@@ -159,7 +205,7 @@ func (s *Store) GetAsset(ctx context.Context, ip string) (*Asset, error) {
 
 func (s *Store) getAsset(ctx context.Context, ip string) (*Asset, error) {
 	res, err := s.Query(ctx, fmt.Sprintf(
-		"SELECT ip, mac, vendor, hostname, os, open_ports, status, source, toString(first_seen), toString(last_seen) FROM assets FINAL WHERE ip = %s LIMIT 1", quote(ip)))
+		"SELECT ip, mac, vendor, hostname, os, open_ports, status, source, toString(first_seen), toString(last_seen), label, trusted, notes FROM assets FINAL WHERE ip = %s LIMIT 1", quote(ip)))
 	if err != nil || len(res.Rows) == 0 {
 		return nil, err
 	}
@@ -169,8 +215,7 @@ func (s *Store) getAsset(ctx context.Context, ip string) (*Asset, error) {
 // ListAssets returns the device inventory, most recently seen first, at
 // most 1000 rows.
 func (s *Store) ListAssets(ctx context.Context) ([]Asset, error) {
-	res, err := s.Query(ctx, `SELECT ip, mac, vendor, hostname, os, open_ports, status, source,
-		toString(first_seen), toString(last_seen) FROM assets FINAL ORDER BY last_seen DESC, ip LIMIT 1000`)
+	res, err := s.Query(ctx, `SELECT ip, mac, vendor, hostname, os, open_ports, status, source, toString(first_seen), toString(last_seen), label, trusted, notes FROM assets FINAL ORDER BY last_seen DESC, ip LIMIT 1000`)
 	if err != nil {
 		return nil, err
 	}
@@ -191,6 +236,7 @@ func rowToAsset(r []any) *Asset {
 		IP: asString(r[0]), MAC: asString(r[1]), Vendor: asString(r[2]), Hostname: asString(r[3]),
 		OS: asString(r[4]), OpenPorts: asString(r[5]), Status: asString(r[6]), Source: asString(r[7]),
 		FirstSeen: asString(r[8]), LastSeen: asString(r[9]),
+		Label: cellAt(r, 10), Trusted: cellAt(r, 11) == "1" || cellAt(r, 11) == "true", Notes: cellAt(r, 12),
 	}
 }
 
@@ -201,4 +247,128 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+// incomingOS is the OS this scan reported, before merging with history.
+func incomingOS(a Asset) string { return a.OS }
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func cellAt(r []any, i int) string {
+	if i < len(r) {
+		return asString(r[i])
+	}
+	return ""
+}
+
+// assetByMAC finds another asset with this MAC at a different address.
+func (s *Store) assetByMAC(ctx context.Context, mac, notIP string) (*Asset, error) {
+	res, err := s.Query(ctx, fmt.Sprintf(
+		"SELECT ip, mac, vendor, hostname, os, open_ports, status, source, toString(first_seen), toString(last_seen), label, trusted, notes FROM assets FINAL WHERE lower(mac) = lower(%s) AND ip != %s ORDER BY last_seen DESC LIMIT 1",
+		quote(mac), quote(notIP)))
+	if err != nil || len(res.Rows) == 0 {
+		return nil, err
+	}
+	return rowToAsset(res.Rows[0]), nil
+}
+
+// AssetControl is the user-editable part of an asset.
+type AssetControl struct {
+	Label   string `json:"label"`
+	Trusted bool   `json:"trusted"`
+	Notes   string `json:"notes"`
+}
+
+// SetAssetControl updates an asset's name, trust flag and notes, keeping
+// everything a scan learned.
+func (s *Store) SetAssetControl(ctx context.Context, ip string, c AssetControl) error {
+	a, err := s.getAsset(ctx, ip)
+	if err != nil {
+		return err
+	}
+	if a == nil {
+		return fmt.Errorf("unknown device %s", ip)
+	}
+	return s.exec(ctx, fmt.Sprintf(`INSERT INTO assets
+		(ip, mac, vendor, hostname, os, open_ports, status, source, first_seen, last_seen, updated_at, label, trusted, notes)
+		VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now64(3), %s, %d, %s)`,
+		quote(a.IP), quote(a.MAC), quote(a.Vendor), quote(a.Hostname), quote(a.OS), quote(a.OpenPorts),
+		quote(a.Status), quote(a.Source), quoteTime(a.FirstSeen), quoteTime(a.LastSeen),
+		quote(c.Label), boolInt(c.Trusted), quote(c.Notes)))
+}
+
+// MarkMissingOffline sets status 'down' for assets inside the swept networks
+// that the sweep did not see. Trusted devices that disappear raise a quiet
+// notable, so a person can notice a known device has gone.
+func (s *Store) MarkMissingOffline(ctx context.Context, nets []*net.IPNet, seen map[string]bool) (int, error) {
+	if len(nets) == 0 {
+		return 0, nil
+	}
+	assets, err := s.ListAssets(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, a := range assets {
+		ip := net.ParseIP(a.IP)
+		if ip == nil || seen[a.IP] || a.Status == "down" {
+			continue
+		}
+		in := false
+		for _, nw := range nets {
+			if nw.Contains(ip) {
+				in = true
+				break
+			}
+		}
+		if !in {
+			continue
+		}
+		if err := s.exec(ctx, fmt.Sprintf(`INSERT INTO assets
+			(ip, mac, vendor, hostname, os, open_ports, status, source, first_seen, last_seen, updated_at, label, trusted, notes)
+			VALUES (%s, %s, %s, %s, %s, %s, 'down', %s, %s, %s, now64(3), %s, %d, %s)`,
+			quote(a.IP), quote(a.MAC), quote(a.Vendor), quote(a.Hostname), quote(a.OS), quote(a.OpenPorts),
+			quote(a.Source), quoteTime(a.FirstSeen), quoteTime(a.LastSeen), quote(a.Label), boolInt(a.Trusted), quote(a.Notes))); err != nil {
+			return n, err
+		}
+		n++
+		if a.Trusted {
+			_ = s.InsertNotable(ctx, NotableEvent{
+				RuleName: "Known device offline", Severity: "info", Entity: a.IP,
+				Detail: firstNonEmpty(a.Label, a.Hostname, a.IP) + " did not answer the latest network sweep.",
+			})
+		}
+	}
+	return n, nil
+}
+
+// DeviceChangeRules are the notable rules that describe inventory changes.
+var DeviceChangeRules = []string{"New device on network", "New open port on device", "Device changed address",
+	"Device back online", "Device type changed", "Known device offline", "New listening service on this computer"}
+
+// DeviceChanges returns recent inventory-change events, newest first.
+func (s *Store) DeviceChanges(ctx context.Context, days int) ([]NotableEvent, error) {
+	if days <= 0 || days > 365 {
+		days = 7
+	}
+	quoted := make([]string, len(DeviceChangeRules))
+	for i, r := range DeviceChangeRules {
+		quoted[i] = quote(r)
+	}
+	res, err := s.Query(ctx, fmt.Sprintf(`SELECT toString(created_at), rule_name, severity, entity, detail
+		FROM notable_events FINAL WHERE rule_name IN (%s) AND created_at > now64(3) - INTERVAL %d DAY
+		ORDER BY created_at DESC LIMIT 300`, strings.Join(quoted, ","), days))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]NotableEvent, 0, len(res.Rows))
+	for _, r := range res.Rows {
+		out = append(out, NotableEvent{CreatedAt: cellAt(r, 0), RuleName: cellAt(r, 1), Severity: cellAt(r, 2), Entity: cellAt(r, 3), Detail: cellAt(r, 4)})
+	}
+	return out, nil
 }

@@ -81,7 +81,7 @@ func Prepare(r Request) (*Connector, []string, string, error) {
 		if len(r.AuthorizationRef) < 3 {
 			return nil, nil, "", fmt.Errorf("external target: an authorization reference is required (ticket, ROE, or engagement id)")
 		}
-		if len(ExternalAllowlist) > 0 && !externalAllowed(r.Target) {
+		if allowlistSet() && !externalAllowed(r.Target) {
 			return nil, nil, "", fmt.Errorf("external target %q is not on the server allowlist", r.Target)
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"net"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -158,6 +159,10 @@ func parseNmapXML(out []byte, r Request) []Finding {
 			}
 			findings = append(findings, f)
 			for _, s := range p.Script {
+				if s.ID == "vulners" {
+					findings = append(findings, vulnersFindings(s.Output, addr, p.PortID+"/"+p.Protocol, svc, ver)...)
+					continue
+				}
 				sev := "medium"
 				if strings.Contains(strings.ToLower(s.ID), "vuln") && strings.Contains(strings.ToUpper(s.Output), "VULNERABLE") {
 					sev = "high"
@@ -1870,4 +1875,46 @@ func firstStr(m map[string]any, keys ...string) string {
 		}
 	}
 	return ""
+}
+
+// reVulners matches one line of nmap's vulners script output:
+// "    CVE-2023-38408  9.8  https://vulners.com/cve/CVE-2023-38408".
+var reVulners = regexp.MustCompile(`(?m)^\s*((?:CVE-\d{4}-\d{4,7})|[A-Z0-9_:-]+)\s+(\d{1,2}\.\d)\s+(https?://\S+)(\s+\*EXPLOIT\*)?`)
+
+// vulnersFindings turns vulners output into one finding per CVE, rated by
+// its CVSS score, so a version with known holes shows up as a real problem.
+func vulnersFindings(out, addr, port, svc, ver string) []Finding {
+	var res []Finding
+	seen := map[string]bool{}
+	for _, m := range reVulners.FindAllStringSubmatch(out, -1) {
+		id := m[1]
+		if !strings.HasPrefix(id, "CVE-") || seen[id] {
+			continue
+		}
+		seen[id] = true
+		score, _ := strconv.ParseFloat(m[2], 64)
+		sev := "low"
+		switch {
+		case score >= 9:
+			sev = "critical"
+		case score >= 7:
+			sev = "high"
+		case score >= 4:
+			sev = "medium"
+		}
+		exploit := m[4] != ""
+		detail := fmt.Sprintf("%s %s has a published vulnerability, CVSS %.1f.", firstNonEmptyStr(svc, "This service"), ver, score)
+		if exploit {
+			detail += " A public exploit exists, so fix this first."
+		}
+		detail += " Update the software. Details: " + m[3]
+		f := Finding{Title: id + " in " + strings.TrimSpace(firstNonEmptyStr(ver, svc)), Severity: sev, Target: addr, Port: port, Service: svc,
+			Detail: detail, Fields: map[string]string{"cve": id, "cvss": m[2], "version": ver, "exploit": strconv.FormatBool(exploit), "url": m[3]},
+			MitreTactic: "TA0001", MitreTechnique: "T1190"}
+		res = append(res, f)
+		if len(res) >= 40 {
+			break
+		}
+	}
+	return res
 }

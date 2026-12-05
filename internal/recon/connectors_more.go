@@ -53,7 +53,8 @@ func init() {
 		Profiles: []Profile{{"default", "ICMP/UDP trace"}},
 		build:    func(c *Connector, r Request) ([]string, error) { return []string{"-n", "--", r.Target}, nil },
 		parse:    parseTraceroute,
-		verify:   verifyName("traceroute"),
+		// Linux traceroute rejects -h; --help prints its usage.
+		verify: verifyHelpContains("--help", "traceroute"),
 	})
 
 	// ---- Service enumeration ----

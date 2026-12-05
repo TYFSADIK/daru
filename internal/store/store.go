@@ -34,7 +34,14 @@ type Store struct {
 	adminUser     string
 	adminPassword string
 	client        *http.Client
+
+	// notableHook, when set, is called after every notable event is stored,
+	// so notifications go out however the event was raised.
+	notableHook func(NotableEvent)
 }
+
+// SetNotableHook registers a function called with each new notable event.
+func (s *Store) SetNotableHook(f func(NotableEvent)) { s.notableHook = f }
 
 // Config configures a Store.
 type Config struct {

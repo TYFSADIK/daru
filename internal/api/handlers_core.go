@@ -72,11 +72,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   s.Secure,
+		Secure:   s.secureFor(r),
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   int((12 * time.Hour).Seconds()),
 	})
-	if _, err := s.setCSRFCookie(w); err != nil {
+	if _, err := s.setCSRFCookie(w, r); err != nil {
 		s.Log.Warn("could not issue csrf token", "err", err)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": user})
@@ -96,7 +96,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- Secure follows DARU_SECURE_COOKIES (plain HTTP on localhost by default)
 		Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true,
-		Secure: s.Secure, SameSite: http.SameSiteLaxMode,
+		Secure: s.secureFor(r), SameSite: http.SameSiteLaxMode,
 	})
 	if username != "" {
 		s.audit(r, "logout", username)

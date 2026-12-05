@@ -54,6 +54,10 @@ func ident(s string) string {
 }
 
 var schemaAlterations = []string{
+	// Known-device controls: a friendly name, a trusted flag, and notes.
+	`ALTER TABLE assets ADD COLUMN IF NOT EXISTS label String DEFAULT ''`,
+	`ALTER TABLE assets ADD COLUMN IF NOT EXISTS trusted UInt8 DEFAULT 0`,
+	`ALTER TABLE assets ADD COLUMN IF NOT EXISTS notes String DEFAULT ''`,
 	// Session details for the sessions list: where and how it signed in.
 	`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS ip String DEFAULT ''`,
 	`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS user_agent String DEFAULT ''`,
@@ -76,6 +80,22 @@ var schemaAlterations = []string{
 }
 
 var schemaStatements = []string{
+	// threat_intel holds known-bad IPs and domains from public feeds.
+	`CREATE TABLE IF NOT EXISTS threat_intel (
+		indicator  String,
+		kind       LowCardinality(String),
+		source     LowCardinality(String),
+		updated_at DateTime64(3, 'UTC') DEFAULT now64(3)
+	) ENGINE = ReplacingMergeTree(updated_at) ORDER BY (indicator, source)`,
+
+	// settings holds server-wide options edited in the UI, one JSON or
+	// text value per key.
+	`CREATE TABLE IF NOT EXISTS settings (
+		key        String,
+		value      String,
+		updated_at DateTime64(3, 'UTC') DEFAULT now64(3)
+	) ENGINE = ReplacingMergeTree(updated_at) ORDER BY key`,
+
 	// sso_states holds pending OIDC and SAML sign ins, so the callback can
 	// land on any Daru server. Rows expire after their deadline.
 	`CREATE TABLE IF NOT EXISTS sso_states (
