@@ -179,13 +179,13 @@ func InstallScript() string {
 		}
 	}
 	if repo != "" {
-		s += "dnf install -y" + repo + "\n"
+		s += "dnf install -y --skip-unavailable" + repo + " || true\n"
 	}
 	for c := range copr {
 		s += "dnf copr enable -y " + c + " || true\n"
 	}
 	if fusion != "" {
-		s += "dnf install -y" + fusion + " || true\n"
+		s += "dnf install -y --skip-unavailable" + fusion + " || true\n"
 	}
 	if pip != "" {
 		s += "python3 -m pip install --break-system-packages" + pip + " || pipx install" + pip + " || true\n"
