@@ -1,0 +1,1 @@
+../internal/control/components/setup-suricata.sh

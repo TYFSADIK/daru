@@ -70,7 +70,7 @@ func (s *Server) handleOIDCLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- Secure follows DARU_SECURE_COOKIES (plain HTTP on localhost by default)
 		Name: oidcStateCookie, Value: state, Path: "/api/oidc/", MaxAge: 600,
-		HttpOnly: true, Secure: s.Secure, SameSite: http.SameSiteLaxMode,
+		HttpOnly: true, Secure: s.secureFor(r), SameSite: http.SameSiteLaxMode,
 	})
 	http.Redirect(w, r, p.AuthCodeURL(state, nonce, verifier), http.StatusFound)
 }
@@ -92,7 +92,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	// The state cookie is single use whatever happens next.
 	http.SetCookie(w, &http.Cookie{Name: oidcStateCookie, Value: "", Path: "/api/oidc/", MaxAge: -1, // #nosec G124 -- Secure follows DARU_SECURE_COOKIES (plain HTTP on localhost by default)
-		HttpOnly: true, Secure: s.Secure, SameSite: http.SameSiteLaxMode})
+		HttpOnly: true, Secure: s.secureFor(r), SameSite: http.SameSiteLaxMode})
 	q := r.URL.Query()
 	if e := q.Get("error"); e != "" {
 		s.oidcFail(w, r, "", "provider returned error: "+e)

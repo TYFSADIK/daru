@@ -1,18 +1,27 @@
 #!/usr/bin/env bash
 # Daru installer for Linux, macOS, Raspberry Pi, and Android (Termux).
 #
-# It installs only what Daru needs to run: a Go toolchain (if missing), the
-# Daru binary, and ClickHouse (via Docker when available). Optional security
-# scanners are NOT installed here; run scripts/install-recon-tools.sh for those.
+# On Linux it sets up everything, one step after another, without root:
+# Go (if missing), Daru, its ClickHouse database, Daru as a service that
+# starts with the computer, then the components Daru controls from its
+# Control center page: Node.js, the God's Eye View globe, the Hermes and
+# OpenClaw AI agents, and the Ollama, llama.cpp and vLLM model servers.
+# Last, if you allow it, the parts that need your password: the security
+# scanners and the Suricata network monitor. Anything skipped or failed can
+# be installed later from Daru, Control center.
 #
 # Go downloads are verified against the official SHA-256 checksums published
 # at https://go.dev/dl/ for Go 1.27.4 before anything is extracted. A
 # checksum mismatch fails the install.
 #
 # Usage:
-#   ./install.sh                 build and set up everything
-#   ./install.sh --with-tools    also install the security scanners (nmap, etc.)
-#   ./install.sh --no-clickhouse skip the ClickHouse step
+#   ./install.sh                 set up everything
+#   ./install.sh --minimal       only Daru and its database
+#   ./install.sh --no-vllm       skip vLLM (a few GB)
+#   ./install.sh --no-ai         skip the agents and model servers
+#   ./install.sh --no-root       never ask for your password
+#   ./install.sh --with-tools    install the scanners without asking
+#   ./install.sh --no-clickhouse skip the database step
 #   ./install.sh --help
 set -euo pipefail
 
@@ -20,6 +29,10 @@ REPO_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PREFIX_BIN="${DARU_BIN_DIR:-}"
 WITH_CLICKHOUSE=1
 WITH_TOOLS=0
+MINIMAL=0
+WITH_VLLM=1
+WITH_AI=1
+WITH_ROOT=1
 GO_MIN_MAJOR=1
 GO_MIN_MINOR=27
 
@@ -31,8 +44,12 @@ for arg in "$@"; do
   case "$arg" in
     --no-clickhouse) WITH_CLICKHOUSE=0 ;;
     --with-tools) WITH_TOOLS=1 ;;
+    --minimal) MINIMAL=1 ;;
+    --no-vllm) WITH_VLLM=0 ;;
+    --no-ai) WITH_AI=0 ;;
+    --no-root) WITH_ROOT=0 ;;
     -h|--help)
-      sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
       exit 0 ;;
     *) die "unknown option: $arg (see --help)" ;;
   esac
@@ -176,6 +193,11 @@ wait_for_clickhouse() {
 }
 
 setup_clickhouse() {
+  CH_URL="${DARU_CLICKHOUSE_URL:-http://127.0.0.1:8123}"
+  if curl -fsS -m 3 "$CH_URL/ping" >/dev/null 2>&1; then
+    say "ClickHouse already answers at $CH_URL; using it"
+    return
+  fi
   if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     say "Starting ClickHouse with Docker"
     if ( cd "$REPO_DIR/deploy" && \
@@ -191,9 +213,92 @@ setup_clickhouse() {
     warn "  export DARU_CLICKHOUSE_URL=http://<host>:8123"
     return
   fi
-  warn "Docker not found. Install ClickHouse natively with its official installer (review it first, do not pipe it straight to sh blindly):"
+  if has_user_systemd; then
+    say "Installing ClickHouse in your home folder (no root needed)"
+    CH_PASSWORD="$CH_PASS" bash "$COMPONENTS/clickhouse.sh" install
+    return
+  fi
+  warn "Install ClickHouse with its official installer (review it first):"
   warn "  curl https://clickhouse.com/ | sh"
   warn "Then start it, or set DARU_CLICKHOUSE_URL to an existing instance."
+}
+
+COMPONENTS="$REPO_DIR/internal/control/components"
+
+has_user_systemd() {
+  [ "$(uname -s)" = Linux ] && command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1
+}
+
+# component NAME: install one component, carrying on if it fails.
+FAILED=""
+component() {
+  say "Installing $1"
+  if ! bash "$COMPONENTS/$1.sh" install; then
+    warn "$1 could not be installed now; install it later from Daru, Control center"
+    FAILED="$FAILED $1"
+  fi
+}
+
+# Offline location database for the connection map (DB-IP City Lite, CC BY 4.0).
+setup_geoip() {
+  local dest="$HOME/.daru/geoip/dbip-city-lite.mmdb"
+  [ -f "$dest" ] && return
+  mkdir -p "$(dirname "$dest")"
+  for m in "$(date +%Y-%m)" "$(date -d 'last month' +%Y-%m 2>/dev/null || date -v-1m +%Y-%m)"; do
+    if curl -fsSL "https://download.db-ip.com/free/dbip-city-lite-$m.mmdb.gz" -o "$dest.gz"; then
+      gunzip -f "$dest.gz" && say "Location database installed" && return
+    fi
+  done
+  warn "Could not download the location database; the connection map stays empty until Daru fetches it"
+}
+
+setup_service() {
+  local unit="$HOME/.config/systemd/user/daru.service"
+  mkdir -p "$(dirname "$unit")"
+  cat >"$unit" <<UNIT
+[Unit]
+Description=Daru log analytics and SIEM
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.daru
+EnvironmentFile=%h/.daru/daru.env
+Environment=PATH=%h/.local/bin:%h/bin:%h/go/bin:/usr/local/bin:/usr/bin:/usr/sbin
+ExecStart=$BIN_DIR/daru serve
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+UNIT
+  systemctl --user daemon-reload
+  systemctl --user enable daru.service >/dev/null 2>&1
+  systemctl --user restart daru.service
+  say "Daru runs as a service and starts when you sign in"
+  # Without lingering, user services stop when you sign out.
+  if command -v loginctl >/dev/null 2>&1 && [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" != yes ]; then
+    loginctl enable-linger "$USER" 2>/dev/null || warn "To keep Daru running after you sign out: sudo loginctl enable-linger $USER"
+  fi
+}
+
+# The parts that need administrator rights, asked for once.
+setup_root_parts() {
+  [ "$WITH_ROOT" = 1 ] || return 0
+  command -v sudo >/dev/null 2>&1 || return 0
+  if [ "$WITH_TOOLS" != 1 ]; then
+    [ -t 0 ] || return 0
+    printf '\nInstall the security scanners and the network monitor? They need your password once. [Y/n] '
+    read -r ans || ans=n
+    case "$ans" in n* | N*) return 0 ;; esac
+  fi
+  sudo -v || { warn "No administrator rights; skipping. Install them later from Daru, Control center."; return 0; }
+  RECON_ASSUME_YES=1 PATH="$(dirname "$GO"):$PATH" bash "$COMPONENTS/install-recon-tools.sh" || FAILED="$FAILED scanners"
+  if [ "$(uname -s)" = Linux ] && command -v dnf >/dev/null 2>&1; then
+    sudo bash "$COMPONENTS/setup-suricata.sh" || FAILED="$FAILED network-monitor"
+  else
+    warn "The network monitor setup script supports Fedora/RHEL; install Suricata yourself on this system"
+  fi
 }
 
 # --- run ---------------------------------------------------------------------
@@ -236,7 +341,7 @@ DARU_CLICKHOUSE_USER=daru
 DARU_CLICKHOUSE_PASSWORD=$CH_PASS
 DARU_ADMIN_USER=admin
 DARU_ADMIN_PASSWORD=$ADMIN_PASS
-DARU_LISTEN=:8088
+DARU_LISTEN=127.0.0.1:8088
 EOF
     chmod 600 "$ENV_FILE"
     say "Wrote config and generated credentials to $ENV_FILE"
@@ -255,31 +360,34 @@ EOF
 
   if [ "$WITH_CLICKHOUSE" = 1 ]; then setup_clickhouse; fi
 
-  if [ "$WITH_TOOLS" = 1 ]; then
-    say "Installing security scanners (--with-tools)"
-    # Make sure `go` is on PATH for the recon script's go-install step, even
-    # when we just downloaded the toolchain to $HOME/.daru/go/bin.
-    GO_BIN_DIR=$(dirname "$GO")
-    RECON_ASSUME_YES=1 PATH="$GO_BIN_DIR:$PATH" bash "$REPO_DIR/scripts/install-recon-tools.sh" || \
-      warn "Some scanners could not be installed; you can re-run scripts/install-recon-tools.sh later"
+  if has_user_systemd; then
+    setup_geoip
+    setup_service
+    if [ "$MINIMAL" = 0 ]; then
+      component node
+      component worldview
+      if [ "$WITH_AI" = 1 ]; then
+        component hermes
+        component openclaw
+        component ollama
+        component llamacpp
+        if [ "$WITH_VLLM" = 1 ]; then component vllm; fi
+      fi
+    fi
+    setup_root_parts
+    systemctl --user restart daru.service
+  else
+    warn "No systemd user session: start Daru yourself (below). The components need Linux with systemd."
   fi
 
-  tools_line="  Optional security scanners (nmap, masscan, etc.), opt-in:
-              sh \"$REPO_DIR/scripts/install-recon-tools.sh\"
-              or re-run this installer with --with-tools"
-  [ "$WITH_TOOLS" = 1 ] && tools_line="  Security scanners were installed (--with-tools). They appear in the Recon tab."
-
-  cat <<EOF
-
-$(printf '\033[32mDaru is installed.\033[0m')
-
-  Start it:   set -a; . "$ENV_FILE"; set +a; daru serve
-  Then open:  http://localhost:8088
-  Sign in:    admin / $ADMIN_PASS
-
-$tools_line
-
-EOF
+  printf '\n\033[32mDaru is installed.\033[0m\n\n'
+  printf '  Open:       http://localhost:8088\n'
+  printf '  Sign in:    %s / %s   (change it on the Account page)\n' "${DARU_ADMIN_USER:-admin}" "$ADMIN_PASS"
+  printf '  Control:    everything else is in Daru, Control center: install, update,\n'
+  printf '              start and stop components, download models, change settings.\n'
+  has_user_systemd || printf '  Start it:   set -a; . "%s"; set +a; daru serve\n' "$ENV_FILE"
+  if [ -n "$FAILED" ]; then printf '\n  Not installed now (retry from Control center):%s\n' "$FAILED"; fi
+  echo
 }
 
 rand_secret() {

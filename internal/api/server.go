@@ -8,6 +8,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/TYFSADIK/daru/internal/collect"
+	"github.com/TYFSADIK/daru/internal/geo"
+	"github.com/TYFSADIK/daru/internal/ids"
+	"github.com/TYFSADIK/daru/internal/intel"
+	"github.com/TYFSADIK/daru/internal/notify"
 	"io"
 	"log/slog"
 	"net/http"
@@ -17,8 +22,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/TYFSADIK/daru/internal/agents"
+	"github.com/TYFSADIK/daru/internal/ai"
 	"github.com/TYFSADIK/daru/internal/auth"
+	"github.com/TYFSADIK/daru/internal/control"
 	"github.com/TYFSADIK/daru/internal/ingest"
+	"github.com/TYFSADIK/daru/internal/netdns"
 	"github.com/TYFSADIK/daru/internal/search"
 	"github.com/TYFSADIK/daru/internal/store"
 )
@@ -32,6 +41,37 @@ type Server struct {
 	Log    *slog.Logger
 	Web    http.Handler // static UI, may be nil
 	Secure bool         // set Secure flag on cookies (behind HTTPS)
+	// Version is the Daru release, shown to admins on the overview page.
+	Version string
+
+	// Notify sends incidents and summaries to people; nil disables it.
+	Notify *notify.Dispatcher
+	// Collector gathers this computer's logs; nil when turned off.
+	Collector *collect.Collector
+	// EnvAllowlist is the external allowlist from DARU_EXTERNAL_ALLOWLIST;
+	// admins can add to it in the UI.
+	EnvAllowlist []string
+	// WorldViewURL is where God's Eye View runs, embedded on the World
+	// view page. Empty hides the page.
+	WorldViewURL string
+
+	// Intel matches events against public threat feeds; Geo places
+	// addresses on the map; IDS reads the Suricata network monitor.
+	Intel *intel.Service
+	Geo   *geo.DB
+	IDS   *ids.Reader
+	// AI is the model gateway; Agents runs the AI agents. Nil when off.
+	AI     *ai.Service
+	Agents *agents.Runner
+	// Control is the control center for components; nil when off.
+	Control *control.Center
+	// DNS is the network DNS server; nil when off.
+	DNS *netdns.Server
+	// LAN is the HTTPS entrance for phones at home; nil when off.
+	LAN *LANInfo
+
+	scanCancels sync.Map // scan id -> context.CancelFunc
+	scanStopped sync.Map // scan id -> true when a person stopped it
 
 	// Limits. Zero values take the Default* constants in limits.go; a
 	// negative value disables that limit.
@@ -158,6 +198,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/me/totp/enable", s.authed(auth.RoleUser, s.handleTOTPEnable))
 	mux.HandleFunc("POST /api/me/totp/disable", s.authed(auth.RoleUser, s.handleTOTPDisable))
 
+	// Overview: the home page rollup.
+	mux.HandleFunc("GET /api/overview", s.authed(auth.RoleUser, s.handleOverview))
+	s.registerExtra(mux)
+	s.registerWatch(mux)
+	s.registerAgents(mux)
+	s.registerControl(mux)
+	s.registerTraffic(mux)
+
 	// Search.
 	mux.HandleFunc("POST /api/search", s.authed(auth.RoleUser, s.handleSearch))
 	mux.HandleFunc("GET /api/indexes", s.authed(auth.RoleUser, s.handleListIndexes))
@@ -242,7 +290,7 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("/", s.Web)
 	}
 
-	return s.recoverer(s.logger(s.securityHeaders(mux)))
+	return s.recoverer(s.logger(s.securityHeaders(s.agentGuard(mux))))
 }
 
 // handleLiveCaptureStart validates a capture request and issues a one time

@@ -161,11 +161,18 @@ var ExternalAllowlist []string
 
 // SetExternalAllowlist replaces the external target allowlist.
 func SetExternalAllowlist(entries []string) {
+	allowMu.Lock()
+	defer allowMu.Unlock()
 	ExternalAllowlist = append([]string(nil), entries...)
 }
 
+// allowMu guards ExternalAllowlist, which admins can change at run time.
+var allowMu sync.RWMutex
+
 // externalAllowed reports whether a target matches the allowlist.
 func externalAllowed(target string) bool {
+	allowMu.RLock()
+	defer allowMu.RUnlock()
 	if len(ExternalAllowlist) == 0 {
 		return false
 	}
@@ -505,4 +512,11 @@ func (c *Connector) runParse(out []byte, r Request) []Finding {
 		findings = genericParse(out, r)
 	}
 	return applyMitre(c.Name, capFindings(findings, r.Target))
+}
+
+// allowlistSet reports whether any external allowlist entry is configured.
+func allowlistSet() bool {
+	allowMu.RLock()
+	defer allowMu.RUnlock()
+	return len(ExternalAllowlist) > 0
 }

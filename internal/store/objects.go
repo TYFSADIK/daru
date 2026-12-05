@@ -290,10 +290,14 @@ func (s *Store) InsertNotable(ctx context.Context, n NotableEvent) error {
 	if n.Status == "" {
 		n.Status = "new"
 	}
-	return s.exec(ctx, fmt.Sprintf(`INSERT INTO notable_events
+	err := s.exec(ctx, fmt.Sprintf(`INSERT INTO notable_events
 		(rule_name, severity, status, mitre, entity, detail, raw, updated_at)
 		VALUES (%s, %s, %s, %s, %s, %s, %s, now64(3))`,
 		quote(n.RuleName), quote(n.Severity), quote(n.Status), quote(n.Mitre), quote(n.Entity), quote(n.Detail), quote(n.Raw)))
+	if err == nil && s.notableHook != nil {
+		s.notableHook(n)
+	}
+	return err
 }
 
 // ListNotable returns notable events, newest first.

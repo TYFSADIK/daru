@@ -5,14 +5,25 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"flag"
 	"fmt"
+	"github.com/TYFSADIK/daru/internal/agents"
+	"github.com/TYFSADIK/daru/internal/ai"
+	"github.com/TYFSADIK/daru/internal/collect"
+	"github.com/TYFSADIK/daru/internal/control"
+	"github.com/TYFSADIK/daru/internal/geo"
+	"github.com/TYFSADIK/daru/internal/ids"
+	"github.com/TYFSADIK/daru/internal/intel"
+	"github.com/TYFSADIK/daru/internal/netdns"
+	"github.com/TYFSADIK/daru/internal/notify"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -360,6 +371,7 @@ func serve(log *slog.Logger) {
 
 	am := auth.New(st)
 	bootstrapAdmin(ctx, am, st, cfg, log)
+	var envAllow []string
 	if cfg.externalAllowlist != "" {
 		var entries []string
 		for _, e := range strings.Split(cfg.externalAllowlist, ",") {
@@ -368,6 +380,7 @@ func serve(log *slog.Logger) {
 			}
 		}
 		recon.SetExternalAllowlist(entries)
+		envAllow = entries
 		log.Info("external recon allowlist loaded", "entries", len(entries))
 	}
 
@@ -385,13 +398,14 @@ func serve(log *slog.Logger) {
 
 	api.CleanCaptureFiles() // saved captures from a previous run
 	srv := &api.Server{
-		Store:  st,
-		Auth:   am,
-		Ingest: ingest.New(st),
-		Search: search.New(st),
-		Log:    log,
-		Web:    web.Handler(),
-		Secure: cfg.secure,
+		Store:   st,
+		Auth:    am,
+		Ingest:  ingest.New(st),
+		Search:  search.New(st),
+		Log:     log,
+		Web:     web.Handler(),
+		Secure:  cfg.secure,
+		Version: version,
 
 		IngestMaxEPS:          cfg.ingestMaxEPS,
 		Replicas:              envInt("DARU_REPLICAS", log),
@@ -426,6 +440,97 @@ func serve(log *slog.Logger) {
 	}
 	go sched.Run(ctx)
 	go srv.RunScheduler(ctx) // recurring recon scans
+
+	// Saved allowlist entries from the UI join the environment's.
+	srv.EnvAllowlist = envAllow
+	srv.ApplyAllowlist(ctx)
+
+	// Notifications: every new incident is queued and sent in batches.
+	disp := notify.New(st, log)
+	st.SetNotableHook(disp.Enqueue)
+	srv.Notify = disp
+	go disp.Run(ctx, srv.DailySummary)
+
+	// This computer's own logs and listening services (DARU_COLLECT=0 turns it off).
+	if os.Getenv("DARU_COLLECT") != "0" {
+		col := collect.New(st, log)
+		srv.Collector = col
+		go col.Run(ctx)
+	}
+
+	// Threat feeds: known-bad addresses and domains (DARU_INTEL=0 turns it off).
+	if os.Getenv("DARU_INTEL") != "0" {
+		in := intel.New(st, log)
+		srv.Intel = in
+		go in.Run(ctx)
+	}
+	// Offline IP location for the connection map (DB-IP City Lite).
+	home, _ := os.UserHomeDir()
+	geoPath := env("DARU_GEOIP_DB", filepath.Join(home, ".daru", "geoip", "dbip-city-lite.mmdb"))
+	if gdb, err := geo.Open(geoPath); err != nil {
+		log.Warn("geo: could not open location database", "path", geoPath, "err", err)
+	} else {
+		srv.Geo = gdb
+		go gdb.Run(ctx, log.Info)
+	}
+	// Network DNS server: devices that use it show up in Live traffic with
+	// the sites they visit (DARU_DNS_LISTEN, for example 0.0.0.0:5354).
+	if l := os.Getenv("DARU_DNS_LISTEN"); l != "" {
+		allow, err := netdns.ParseAllow(os.Getenv("DARU_DNS_ALLOW"))
+		if err != nil {
+			log.Warn("network DNS: bad DARU_DNS_ALLOW; using home networks only", "err", err)
+			allow, _ = netdns.ParseAllow("")
+		}
+		d := netdns.New(st, log, l, os.Getenv("DARU_DNS_UPSTREAM"), allow)
+		srv.DNS = d
+		go d.Run(ctx)
+	}
+
+	// Suricata network monitor (DARU_IDS=0 turns it off).
+	if os.Getenv("DARU_IDS") != "0" {
+		r := ids.New(st, log, env("DARU_IDS_EVE", "/var/log/suricata/eve.json"))
+		srv.IDS = r
+		go r.Run(ctx)
+	}
+
+	// AI model gateway and the AI agents (DARU_AGENTS=0 turns both off).
+	if os.Getenv("DARU_AGENTS") != "0" {
+		box, err := ai.OpenBox(env("DARU_SECRET_KEY_FILE", filepath.Join(home, ".daru", "secret.key")))
+		if err != nil {
+			fatal(log, "could not open the secret key file", err)
+		}
+		for _, ix := range []string{ai.Index, agents.Index} {
+			if err := st.RegisterIndex(ctx, ix, 365); err != nil {
+				log.Warn("could not register index", "index", ix, "err", err)
+			}
+		}
+		gw := ai.New(st, log, box)
+		srv.AI = gw
+		self := "http://" + cfg.listen
+		if h, p, err := net.SplitHostPort(cfg.listen); err == nil && (h == "" || h == "0.0.0.0" || h == "::") {
+			self = "http://127.0.0.1:" + p
+		}
+		if ctl, err := control.New(log, filepath.Join(home, ".daru")); err != nil {
+			log.Warn("control center: could not prepare", "err", err)
+		} else {
+			srv.Control = ctl
+			go ctl.RunConnect(ctx, gw)
+		}
+		runner, err := agents.New(st, log, agentAccess{am: am}, gw, self, filepath.Join(home, ".daru", "agents"),
+			env("DARU_AGENTS_WORKSPACE", filepath.Join(home, "agents-workspace")))
+		if err != nil {
+			log.Warn("agents: could not prepare", "err", err)
+		} else {
+			srv.Agents = runner
+		}
+	}
+
+	// God's Eye View, embedded on the World view page (DARU_WORLDVIEW_URL="" hides it).
+	if u, ok := os.LookupEnv("DARU_WORLDVIEW_URL"); ok {
+		srv.WorldViewURL = strings.TrimSpace(u)
+	} else {
+		srv.WorldViewURL = "http://127.0.0.1:4173/"
+	}
 
 	// Syslog receiver (off unless an address is set).
 	if udp, tcp := os.Getenv("DARU_SYSLOG_UDP"), os.Getenv("DARU_SYSLOG_TCP"); udp != "" || tcp != "" {
@@ -466,12 +571,46 @@ func serve(log *slog.Logger) {
 		}
 	}()
 
+	// Second, HTTPS-only entrance for phones and other computers at home.
+	// It answers only the networks in DARU_LAN_ALLOW and drops the rest
+	// before TLS, so it is invisible on any other network.
+	var lanServer *http.Server
+	if addr := os.Getenv("DARU_LAN_LISTEN"); addr != "" {
+		allow, err := parseCIDRList(os.Getenv("DARU_LAN_ALLOW"))
+		if err != nil || len(allow) == 0 {
+			fatal(log, "DARU_LAN_LISTEN needs DARU_LAN_ALLOW, the home networks allowed in (for example 192.168.2.0/24)", err)
+		}
+		cert := env("DARU_LAN_CERT", filepath.Join(home, ".daru", "tls", "daru.crt"))
+		key := env("DARU_LAN_KEY", filepath.Join(home, ".daru", "tls", "daru.key"))
+		var allowS []string
+		for _, n := range allow {
+			allowS = append(allowS, n.String())
+		}
+		srv.LAN = &api.LANInfo{Listen: addr, Allow: allowS, CACert: env("DARU_LAN_CA", filepath.Join(home, ".daru", "tls", "ca.crt"))}
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			fatal(log, "could not open the LAN listener", err)
+		}
+		lanServer = &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 120 * time.Second,
+			TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
+		go func() {
+			log.Info("daru LAN entrance listening with TLS", "addr", addr, "allow", os.Getenv("DARU_LAN_ALLOW"))
+			l := &api.AllowListener{Listener: ln, Allow: allow}
+			if err := lanServer.ServeTLS(l, cert, key); err != nil && err != http.ErrServerClosed {
+				log.Error("LAN entrance stopped", "err", err)
+			}
+		}()
+	}
+
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	<-stop
 	log.Info("shutting down")
 	shutdownCtx, cancel2 := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel2()
+	if lanServer != nil {
+		_ = lanServer.Shutdown(shutdownCtx)
+	}
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {
 		log.Warn("shutdown did not finish cleanly", "err", err)
 	}

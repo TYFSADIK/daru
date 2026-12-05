@@ -8,3 +8,5 @@
 .DS_Store
 sp.key
 sp.crt
+/clickhouse
+/clickhouse.0

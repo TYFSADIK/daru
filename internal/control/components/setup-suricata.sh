@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# One-time setup of the Suricata network monitor for Daru (Fedora / RHEL).
+#
+#   sudo bash scripts/setup-suricata.sh [interface]
+#
+# It installs Suricata, downloads the free Emerging Threats Open rules, keeps
+# them updated daily, starts the monitor on the network card used for the
+# internet (or the one given), and lets the Daru user read eve.json through
+# a file ACL, so Daru itself never needs root. Run it again at any time; it
+# is safe to repeat.
+set -euo pipefail
+
+if [[ $EUID -ne 0 ]]; then
+  echo "Run with sudo: sudo bash $0" >&2
+  exit 1
+fi
+
+DARU_USER="${SUDO_USER:-}"
+if [[ -z "$DARU_USER" || "$DARU_USER" == "root" ]]; then
+  echo "Run this with sudo from the account that runs Daru, so it knows who may read the log." >&2
+  exit 1
+fi
+
+IFACE="${1:-$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p')}"
+if [[ -z "$IFACE" ]] || ! ip link show "$IFACE" >/dev/null 2>&1; then
+  echo "Could not find the network card. Pass it, for example: sudo bash $0 wlp0s20f3" >&2
+  exit 1
+fi
+echo "==> Network card: $IFACE"
+
+echo "==> Installing Suricata"
+if command -v dnf >/dev/null; then
+  dnf install -y suricata
+else
+  echo "This script supports dnf (Fedora/RHEL). Install suricata with your package manager and re-run." >&2
+  exit 1
+fi
+
+echo "==> Telling Suricata which card to watch"
+SYSCONF=/etc/sysconfig/suricata
+if [[ -f "$SYSCONF" ]]; then
+  cp -n "$SYSCONF" "$SYSCONF.daru-backup" || true
+  if grep -q '^OPTIONS=' "$SYSCONF"; then
+    sed -i "s|^OPTIONS=.*|OPTIONS=\"-i $IFACE --user suricata \"|" "$SYSCONF"
+  else
+    echo "OPTIONS=\"-i $IFACE --user suricata \"" >>"$SYSCONF"
+  fi
+fi
+
+CONF=/etc/suricata/suricata.yaml
+cp -n "$CONF" "$CONF.daru-backup" || true
+# Use the rules suricata-update writes, and make sure eve.json is on.
+sed -i 's|^default-rule-path:.*|default-rule-path: /var/lib/suricata/rules|' "$CONF"
+if ! grep -q '^ *- suricata.rules' "$CONF"; then
+  sed -i '/^rule-files:/a\  - suricata.rules' "$CONF"
+fi
+# The card name in the af-packet section, where the default is eth0.
+sed -i "0,/^  - interface: eth0/s//  - interface: $IFACE/" "$CONF"
+
+echo "==> Downloading the Emerging Threats Open rules"
+suricata-update --no-test || suricata-update
+
+echo "==> Checking the configuration"
+suricata -T -c "$CONF" -i "$IFACE" >/dev/null
+
+echo "==> Daily rule updates"
+cat >/etc/systemd/system/suricata-update.service <<'EOF'
+[Unit]
+Description=Update Suricata rules (Emerging Threats Open)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/suricata-update --no-test
+ExecStartPost=/usr/bin/systemctl try-reload-or-restart suricata.service
+EOF
+cat >/etc/systemd/system/suricata-update.timer <<'EOF'
+[Unit]
+Description=Daily Suricata rule update
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
+echo "==> Starting the monitor"
+systemctl daemon-reload
+systemctl enable --now suricata.service
+systemctl enable --now suricata-update.timer
+
+echo "==> Letting $DARU_USER read the monitor's log"
+LOGDIR=/var/log/suricata
+mkdir -p "$LOGDIR"
+for _ in $(seq 1 20); do [[ -f "$LOGDIR/eve.json" ]] && break; sleep 1; done
+command -v setfacl >/dev/null || dnf install -y acl
+setfacl -m "u:$DARU_USER:rx" "$LOGDIR"
+setfacl -d -m "u:$DARU_USER:r" "$LOGDIR"
+[[ -f "$LOGDIR/eve.json" ]] && setfacl -m "u:$DARU_USER:r" "$LOGDIR/eve.json"
+# Rotation recreates eve.json; the default ACL above covers new files, and
+# this keeps it readable even if a rotation tool resets permissions.
+cat >/etc/logrotate.d/suricata-daru <<EOF
+$LOGDIR/eve.json {
+    daily
+    rotate 7
+    missingok
+    compress
+    delaycompress
+    sharedscripts
+    postrotate
+        /bin/kill -HUP \$(cat /var/run/suricata.pid 2>/dev/null) 2>/dev/null || true
+        setfacl -m u:$DARU_USER:r $LOGDIR/eve.json 2>/dev/null || true
+    endscript
+}
+EOF
+# The package ships its own rule for these files; keep only ours for eve.json.
+if [[ -f /etc/logrotate.d/suricata ]] && grep -q 'eve.json\|\*.json\|\*.log' /etc/logrotate.d/suricata; then
+  sed -i 's|/var/log/suricata/\*.log /var/log/suricata/\*.json|/var/log/suricata/*.log|' /etc/logrotate.d/suricata || true
+fi
+
+echo
+systemctl --no-pager --lines=0 status suricata.service | head -5
+echo
+echo "Done. Suricata is watching $IFACE. Daru reads $LOGDIR/eve.json within 30 seconds:"
+echo "open Daru, Admin, Network monitor."

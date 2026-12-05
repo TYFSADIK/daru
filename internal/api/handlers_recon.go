@@ -126,7 +126,12 @@ func (s *Server) launchReconScan(connector *recon.Connector, args []string, req 
 		defer func() { <-s.reconSem; release() }()
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 		defer cancel()
-		res := recon.Execute(ctx, connector, args, req, 20*time.Minute)
+		// A person can stop the scan; the tool is killed with the context.
+		runCtx, stop := context.WithCancel(ctx)
+		s.scanCancels.Store(scanID, context.CancelFunc(stop))
+		defer func() { stop(); s.scanCancels.Delete(scanID) }()
+		res := recon.Execute(runCtx, connector, args, req, 20*time.Minute)
+		_, stopped := s.scanStopped.LoadAndDelete(scanID)
 		findings := make([]store.ScanFinding, 0, len(res.Findings))
 		for _, f := range res.Findings {
 			findings = append(findings, store.ScanFinding{
@@ -143,6 +148,24 @@ func (s *Server) launchReconScan(connector *recon.Connector, args []string, req 
 		status := "completed"
 		if res.Err != "" && len(findings) == 0 {
 			status = "failed"
+		}
+		if stopped {
+			status, res.Err = "stopped", "stopped by a person"
+		} else if status == "completed" {
+			// A full sweep that saw devices tells us which known ones are gone.
+			if nets := sweptNetworks(connector.Name, req.Target); len(nets) > 0 {
+				seen := map[string]bool{}
+				for _, f := range findings {
+					if f.Fields["_kind"] == "host" {
+						seen[firstNonEmptyStr(f.Fields["ip"], f.Target)] = true
+					}
+				}
+				if len(seen) > 0 {
+					if n, err := s.Store.MarkMissingOffline(ctx, nets, seen); err == nil && n > 0 {
+						s.Log.Info("devices marked offline", "count", n)
+					}
+				}
+			}
 		}
 		if err := s.Store.CompleteScan(ctx, scanID, status, len(findings), res.Err); err != nil {
 			s.Log.Warn("could not complete scan", "scan", scanID, "err", err)
