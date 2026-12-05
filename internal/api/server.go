@@ -31,6 +31,7 @@ import (
 	"github.com/TYFSADIK/daru/internal/netdns"
 	"github.com/TYFSADIK/daru/internal/search"
 	"github.com/TYFSADIK/daru/internal/store"
+	"github.com/TYFSADIK/daru/internal/wifi"
 )
 
 // Server holds the API dependencies.
@@ -70,6 +71,8 @@ type Server struct {
 	DNS *netdns.Server
 	// Homes remembers the home networks this computer visits.
 	Homes *homenet.Registry
+	// Wifi drives monitor-mode Wi-Fi analysis; nil when off.
+	Wifi *wifi.Manager
 	// LAN is the HTTPS entrance for phones at home; nil when off.
 	LAN *LANInfo
 
@@ -208,6 +211,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerAgents(mux)
 	s.registerControl(mux)
 	s.registerTraffic(mux)
+	s.registerWifi(mux)
 
 	// Search.
 	mux.HandleFunc("POST /api/search", s.authed(auth.RoleUser, s.handleSearch))

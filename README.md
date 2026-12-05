@@ -142,6 +142,15 @@ score, donut charts and the live network map:**
 </tr>
 </table>
 
+### Wi-Fi analysis
+
+<table>
+<tr>
+<td width="50%"><b>Adapters and monitor mode, without cutting your internet</b><br><img src="docs/screenshot-wifi.png" alt="Wi-Fi adapters and monitor mode control"></td>
+<td width="50%"><b>24 monitor-mode tools, grouped and driven from the page</b><br><img src="docs/screenshot-wifi-tools.png" alt="Wi-Fi tool catalog grouped by category"></td>
+</tr>
+</table>
+
 ### AI
 
 <table>
@@ -743,6 +752,56 @@ DARU_LISTEN=127.0.0.1:8088
 
 For a shared or internet-exposed instance, use `grant-capabilities.sh` above
 and run Daru as a normal user instead.
+
+## Wi-Fi analysis
+
+The **Wi-Fi analysis** tab turns a monitor-mode USB adapter into a full
+wireless workbench, all driven from the page: no terminal needed. It detects
+your adapters, puts the right one into monitor mode without touching the card
+that carries your internet, and then scans, captures, tests and recovers
+passwords from one place.
+
+```mermaid
+flowchart LR
+  A["Monitor-mode<br/>USB adapter"] --> M["Monitor mode<br/>(per-interface handoff)"]
+  M --> S["Live scan<br/>airodump-ng"]
+  S --> C["Capture<br/>handshake / PMKID"]
+  C --> V["Convert<br/>hcxpcapngtool"]
+  V --> R["Recover<br/>hashcat / aircrack / john / cowpatty"]
+  S --> T["Authorized testing<br/>deauth / WPS / beacon"]
+```
+
+It groups 24 tools into shelves you drive from cards: the **Aircrack-ng** suite
+(airmon-ng, airodump-ng, aireplay-ng, aircrack-ng), **hcxdumptool**,
+**hcxtools**, **Kismet**, **Wireshark**, **horst**, **wavemon**,
+**Wash**/**Reaver**/**Bully**/**Pixiewps** for WPS, **MDK4**,
+**Wifiphisher**/**EAPHammer**/**hostapd-wpe** for rogue-AP testing,
+**Hashcat**/**John**/**coWPAtty**/**Crunch** for password recovery, and the
+**Wifite2**, **Airgeddon**, **Fern** and **Bettercap** frameworks.
+
+Install them in one step (Fedora), or use the **Show install command** button on
+the Tools tab, which lists exactly what is still missing:
+
+```bash
+sudo sh scripts/install-wifi-tools.sh
+```
+
+Guardrails, same shape as recon:
+
+- **Administrator only.** Every Wi-Fi route requires the admin role.
+- **Agents can never use it.** The whole `/api/wifi` surface is person-only, so
+  the AI agents' account is blocked from driving the radio.
+- **Active tools are gated.** Deauthentication, WPS, rogue-AP and PMKID actions
+  need an explicit **"I own this network or am authorized to test it"**
+  confirmation before they run.
+- **Audited.** Monitor changes, captures, tests, cracks, downloads and deletes
+  are all written to the append-only audit log.
+- **Your internet is safe.** Monitor mode is set per interface; the adapter
+  carrying your default route is refused and left connected.
+
+The radio tools need raw-socket access, so run Daru as root on a local box for
+Wi-Fi work (`sh scripts/serve-root.sh`), or grant capabilities to the
+individual tools. Set `DARU_WIFI=0` to turn the section off entirely.
 
 ## Run with Docker Compose
 

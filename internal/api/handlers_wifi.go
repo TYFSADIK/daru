@@ -1,0 +1,520 @@
+package api
+
+import (
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/TYFSADIK/daru/internal/auth"
+	"github.com/TYFSADIK/daru/internal/wifi"
+)
+
+// registerWifi wires the Wi-Fi analysis routes. Reading is power-and-up;
+// everything that changes the radio, captures, attacks or cracks is admin-only.
+// All of /api/wifi is person-only (see personOnly), so the agents' account can
+// never drive the radio, and every action is audited.
+func (s *Server) registerWifi(mux *http.ServeMux) {
+	g := func(p string, h http.HandlerFunc) { mux.HandleFunc("GET /api/wifi"+p, s.authed(auth.RolePower, h)) }
+	a := func(method, p string, h http.HandlerFunc) {
+		mux.HandleFunc(method+" /api/wifi"+p, s.authed(auth.RoleAdmin, h))
+	}
+	g("", s.handleWifiStatus)
+	g("/scan/{id}", s.handleWifiScanResult)
+	g("/jobs", s.handleWifiJobs)
+	g("/jobs/{id}", s.handleWifiJob)
+	g("/captures/{name}/download", s.handleWifiDownload)
+	g("/install", s.handleWifiInstall)
+
+	a("POST", "/monitor/start", s.handleWifiMonitorStart)
+	a("POST", "/monitor/stop", s.handleWifiMonitorStop)
+	a("POST", "/channel", s.handleWifiChannel)
+	a("POST", "/mac", s.handleWifiMAC)
+	a("POST", "/scan", s.handleWifiScan)
+	a("POST", "/capture", s.handleWifiCapture)
+	a("POST", "/pmkid", s.handleWifiPMKID)
+	a("POST", "/captures/{name}/inspect", s.handleWifiInspect)
+	a("POST", "/captures/{name}/convert", s.handleWifiConvert)
+	a("DELETE", "/captures/{name}", s.handleWifiDeleteCapture)
+	a("POST", "/wordlists", s.handleWifiUpload)
+	a("DELETE", "/wordlists/{name}", s.handleWifiDeleteWordlist)
+	a("POST", "/crunch", s.handleWifiCrunch)
+	a("POST", "/crack", s.handleWifiCrack)
+	a("POST", "/deauth", s.handleWifiDeauth)
+	a("POST", "/wps/scan", s.handleWifiWashScan)
+	a("POST", "/wps", s.handleWifiWPS)
+	a("POST", "/beacon", s.handleWifiBeacon)
+	a("POST", "/framework", s.handleWifiFramework)
+	a("POST", "/jobs/{id}/cancel", s.handleWifiCancel)
+}
+
+// wf checks the Wi-Fi manager is present.
+func (s *Server) wf(w http.ResponseWriter) bool {
+	if s.Wifi == nil {
+		writeError(w, http.StatusServiceUnavailable, "Wi-Fi analysis is off on this server")
+		return false
+	}
+	return true
+}
+
+func (s *Server) actor(r *http.Request) string {
+	if sess := sessionFrom(r.Context()); sess != nil {
+		return sess.Username
+	}
+	return ""
+}
+
+func (s *Server) handleWifiStatus(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	adapters := wifi.Adapters(r.Context())
+	if adapters == nil {
+		adapters = []wifi.Adapter{}
+	}
+	caps := wifi.Captures()
+	if caps == nil {
+		caps = []wifi.Capture{}
+	}
+	wls := wifi.Wordlists()
+	if wls == nil {
+		wls = []wifi.Wordlist{}
+	}
+	jobs := s.Wifi.List()
+	if jobs == nil {
+		jobs = []*wifi.Job{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"adapters":     adapters,
+		"monitor":      s.Wifi.MonitorIface(),
+		"tools":        wifi.Status(),
+		"groups":       wifi.Groups(),
+		"captures":     caps,
+		"wordlists":    wls,
+		"jobs":         jobs,
+		"captures_dir": wifi.CapturesDir(),
+	})
+}
+
+type wifiReq struct {
+	Iface      string `json:"iface"`
+	BSSID      string `json:"bssid"`
+	Client     string `json:"client"`
+	Channel    int    `json:"channel"`
+	Band       string `json:"band"`
+	ESSID      string `json:"essid"`
+	Count      int    `json:"count"`
+	Engine     string `json:"engine"`
+	Tool       string `json:"tool"`
+	ID         string `json:"id"`
+	Capture    string `json:"capture"`
+	Wordlist   string `json:"wordlist"`
+	Mode       string `json:"mode"`
+	MAC        string `json:"mac"`
+	Min        int    `json:"min"`
+	Max        int    `json:"max"`
+	Charset    string `json:"charset"`
+	Name       string `json:"name"`
+	Pixie      bool   `json:"pixie"`
+	Authorized bool   `json:"authorized"`
+}
+
+func (s *Server) readWifi(w http.ResponseWriter, r *http.Request) (wifiReq, bool) {
+	var req wifiReq
+	if err := readJSON(r, &req, 1<<16); err != nil && err != io.EOF {
+		writeError(w, http.StatusBadRequest, "could not read the request: "+err.Error())
+		return req, false
+	}
+	return req, true
+}
+
+// gate enforces the authorization confirmation for active/offensive operations.
+func (s *Server) gate(w http.ResponseWriter, req wifiReq) bool {
+	if !req.Authorized {
+		writeError(w, http.StatusForbidden, "confirm that you own this network or are authorized to test it")
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleWifiMonitorStart(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	req, ok := s.readWifi(w, r)
+	if !ok {
+		return
+	}
+	out, err := s.Wifi.StartMonitor(r.Context(), req.Iface)
+	s.audit(r, "wifi.monitor_start", s.actor(r), "iface", req.Iface, "ok", err == nil)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "log": out})
+}
+
+func (s *Server) handleWifiMonitorStop(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	req, ok := s.readWifi(w, r)
+	if !ok {
+		return
+	}
+	out, err := s.Wifi.StopMonitor(r.Context(), req.Iface)
+	s.audit(r, "wifi.monitor_stop", s.actor(r), "iface", req.Iface)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "log": out})
+}
+
+func (s *Server) handleWifiChannel(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	req, ok := s.readWifi(w, r)
+	if !ok {
+		return
+	}
+	out, err := s.Wifi.SetChannel(r.Context(), req.Iface, req.Channel)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "log": out})
+}
+
+func (s *Server) handleWifiMAC(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	req, ok := s.readWifi(w, r)
+	if !ok {
+		return
+	}
+	out, err := s.Wifi.SetMAC(r.Context(), req.Iface, req.Mode, req.MAC)
+	s.audit(r, "wifi.mac_change", s.actor(r), "iface", req.Iface, "mode", req.Mode)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "log": out})
+}
+
+// job runs a manager call that returns a *wifi.Job, audits it and replies.
+func (s *Server) job(w http.ResponseWriter, r *http.Request, event string, j *wifi.Job, err error, fields ...any) {
+	all := append([]any{"ok", err == nil}, fields...)
+	s.audit(r, event, s.actor(r), all...)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "job": j.ID})
+}
+
+func (s *Server) handleWifiScan(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	req, ok := s.readWifi(w, r)
+	if !ok {
+		return
+	}
+	j, err := s.Wifi.StartScan(r.Context(), req.Iface, req.Channel, req.Band)
+	s.job(w, r, "wifi.scan", j, err, "iface", req.Iface)
+}
+
+func (s *Server) handleWifiScanResult(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	res, ok := s.Wifi.ScanResult(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "no such scan")
+		return
+	}
+	j, _ := s.Wifi.Get(r.PathValue("id"))
+	running := j != nil && j.Running
+	writeJSON(w, http.StatusOK, map[string]any{"result": res, "running": running})
+}
+
+func (s *Server) handleWifiCapture(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	req, ok := s.readWifi(w, r)
+	if !ok {
+		return
+	}
+	j, err := s.Wifi.StartHandshakeCapture(r.Context(), req.Iface, req.BSSID, req.Channel, req.ESSID)
+	s.job(w, r, "wifi.capture", j, err, "iface", req.Iface, "bssid", req.BSSID)
+}
+
+func (s *Server) handleWifiPMKID(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	req, ok := s.readWifi(w, r)
+	if !ok {
+		return
+	}
+	if !s.gate(w, req) {
+		return
+	}
+	j, err := s.Wifi.StartPMKID(r.Context(), req.Iface)
+	s.job(w, r, "wifi.pmkid", j, err, "iface", req.Iface)
+}
+
+func (s *Server) handleWifiInspect(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	c, err := wifi.Inspect(r.Context(), r.PathValue("name"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
+}
+
+func (s *Server) handleWifiConvert(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	out, err := s.Wifi.Convert(r.Context(), r.PathValue("name"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "log": out})
+}
+
+func (s *Server) handleWifiDownload(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	p, ok := wifi.CapturePath(r.PathValue("name"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "no such capture")
+		return
+	}
+	s.audit(r, "wifi.download", s.actor(r), "file", filepath.Base(p))
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", "attachment; filename=\""+filepath.Base(p)+"\"")
+	f, err := os.Open(p) // #nosec G304 -- path came from CapturePath, which validates it is a plain file in the captures folder
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not open the file")
+		return
+	}
+	defer f.Close()
+	_, _ = io.Copy(w, f)
+}
+
+func (s *Server) handleWifiDeleteCapture(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	p, ok := wifi.CapturePath(r.PathValue("name"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "no such capture")
+		return
+	}
+	if err := os.Remove(p); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not delete the file")
+		return
+	}
+	s.audit(r, "wifi.delete_capture", s.actor(r), "file", filepath.Base(p))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleWifiUpload(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		writeError(w, http.StatusBadRequest, "could not read the upload")
+		return
+	}
+	file, hdr, err := r.FormFile("file")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "no file")
+		return
+	}
+	defer file.Close()
+	name := filepath.Base(hdr.Filename)
+	if name == "" || name == "." || strings.ContainsAny(name, "/\\") {
+		writeError(w, http.StatusBadRequest, "bad file name")
+		return
+	}
+	dst := filepath.Join(wifi.WordlistsDir(), name)
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) // #nosec G304 -- name is a sanitized base name in Daru's wordlist folder
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not save the file")
+		return
+	}
+	defer out.Close()
+	if _, err := io.Copy(out, io.LimitReader(file, 1<<30)); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not write the file")
+		return
+	}
+	s.audit(r, "wifi.wordlist_upload", s.actor(r), "name", name)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleWifiDeleteWordlist(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	name := filepath.Base(r.PathValue("name"))
+	if name == "" || strings.ContainsAny(name, "/\\") {
+		writeError(w, http.StatusBadRequest, "bad name")
+		return
+	}
+	p := filepath.Join(wifi.WordlistsDir(), name)
+	if err := os.Remove(p); err != nil {
+		writeError(w, http.StatusNotFound, "no such wordlist")
+		return
+	}
+	s.audit(r, "wifi.wordlist_delete", s.actor(r), "name", name)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleWifiCrunch(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	req, ok := s.readWifi(w, r)
+	if !ok {
+		return
+	}
+	out, err := s.Wifi.Crunch(r.Context(), req.Min, req.Max, req.Charset, req.Name)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "log": out})
+}
+
+func (s *Server) handleWifiCrack(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	req, ok := s.readWifi(w, r)
+	if !ok {
+		return
+	}
+	j, err := s.Wifi.StartCrack(r.Context(), req.Engine, req.Capture, req.Wordlist, req.ESSID, req.BSSID)
+	s.job(w, r, "wifi.crack", j, err, "engine", req.Engine, "capture", req.Capture)
+}
+
+func (s *Server) handleWifiDeauth(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	req, ok := s.readWifi(w, r)
+	if !ok {
+		return
+	}
+	if !s.gate(w, req) {
+		return
+	}
+	j, err := s.Wifi.Deauth(r.Context(), req.Iface, req.BSSID, req.Client, req.Count, req.Engine)
+	s.job(w, r, "wifi.deauth", j, err, "bssid", req.BSSID, "engine", req.Engine)
+}
+
+func (s *Server) handleWifiWashScan(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	req, ok := s.readWifi(w, r)
+	if !ok {
+		return
+	}
+	j, err := s.Wifi.StartWashScan(r.Context(), req.Iface)
+	s.job(w, r, "wifi.wash", j, err, "iface", req.Iface)
+}
+
+func (s *Server) handleWifiWPS(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	req, ok := s.readWifi(w, r)
+	if !ok {
+		return
+	}
+	if !s.gate(w, req) {
+		return
+	}
+	j, err := s.Wifi.StartWPS(r.Context(), req.Iface, req.BSSID, req.Channel, req.Tool, req.Pixie)
+	s.job(w, r, "wifi.wps", j, err, "bssid", req.BSSID, "tool", req.Tool)
+}
+
+func (s *Server) handleWifiBeacon(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	req, ok := s.readWifi(w, r)
+	if !ok {
+		return
+	}
+	if !s.gate(w, req) {
+		return
+	}
+	j, err := s.Wifi.StartBeaconFlood(r.Context(), req.Iface)
+	s.job(w, r, "wifi.beacon", j, err, "iface", req.Iface)
+}
+
+func (s *Server) handleWifiFramework(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	req, ok := s.readWifi(w, r)
+	if !ok {
+		return
+	}
+	if t, known := wifi.ToolByID(req.ID); known && t.Offensive && !req.Authorized {
+		writeError(w, http.StatusForbidden, "confirm that you own this network or are authorized to test it")
+		return
+	}
+	j, err := s.Wifi.StartFramework(r.Context(), req.ID, req.Iface)
+	s.job(w, r, "wifi.framework", j, err, "tool", req.ID)
+}
+
+func (s *Server) handleWifiJobs(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"jobs": s.Wifi.List()})
+}
+
+func (s *Server) handleWifiJob(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	j, ok := s.Wifi.Get(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "no such job")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"job": j, "lines": j.Lines()})
+}
+
+func (s *Server) handleWifiCancel(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	if !s.Wifi.Cancel(r.PathValue("id")) {
+		writeError(w, http.StatusNotFound, "no such job")
+		return
+	}
+	s.audit(r, "wifi.cancel", s.actor(r), "job", r.PathValue("id"))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleWifiInstall(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"script": wifi.InstallScript()})
+}

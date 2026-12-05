@@ -14,6 +14,7 @@ func TestAgentGuard(t *testing.T) {
 		{"PUT", "/api/ai"}, {"POST", "/api/ai/switch"}, {"PUT", "/api/agents/settings"}, {"POST", "/api/agents/conversations"},
 		{"POST", "/api/agents/stop-all"}, {"PUT", "/api/admin/allowlist"}, {"POST", "/api/admin/users"},
 		{"POST", "/api/admin/users/boss/password"}, {"PUT", "/api/control/daru-settings"}, {"POST", "/api/ai/chat"}, {"POST", "/api/traffic/allow-phone"},
+		{"POST", "/api/wifi/scan"}, {"POST", "/api/wifi/monitor/start"}, {"POST", "/api/wifi/deauth"},
 	} {
 		if rec := doJSON(h, c.method, c.path, "agent-token", map[string]any{}); rec.Code != 403 {
 			t.Fatalf("agents %s %s got %d", c.method, c.path, rec.Code)

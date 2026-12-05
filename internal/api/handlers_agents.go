@@ -56,7 +56,7 @@ func personOnly(p string) bool {
 	if strings.HasPrefix(p, "/api/agents/conversations/") && strings.HasSuffix(p, "/root") {
 		return false
 	}
-	for _, pre := range []string{"/api/ai", "/api/agents", "/api/admin/allowlist", "/api/admin/users", "/api/control/daru-settings", "/api/control/restart-daru", "/api/traffic/allow-phone"} {
+	for _, pre := range []string{"/api/ai", "/api/agents", "/api/admin/allowlist", "/api/admin/users", "/api/control/daru-settings", "/api/control/restart-daru", "/api/traffic/allow-phone", "/api/wifi"} {
 		if p == pre || strings.HasPrefix(p, pre+"/") {
 			return true
 		}
