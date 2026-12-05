@@ -51,8 +51,37 @@ security tools, all on hardware you control.
 
 ## Screenshots
 
-All screenshots use made-up demo data (10.0.0.x hosts, example.com
-domains), so nothing here comes from a real network.
+### The new look
+
+Daru now has a fresh colour system, five background styles, any accent
+colour you like, animated charts and diagrams, and a command palette. These
+screenshots come from a test install; home addresses and network names were
+replaced with example values.
+
+**Overview in the Aurora dark theme: health strip, plain-language to-do list,
+number tiles, a safety score gauge and animated donut charts:**
+
+![Overview, dark](docs/screenshot-overview.png)
+
+**The same page in the Daylight light theme:**
+
+![Overview, light](docs/screenshot-overview-light.png)
+
+<table>
+<tr>
+<td width="50%"><b>Appearance: light or dark, background style, accent colour, spacing, size, corners, font, animations, chart style, start page and menu</b><br><img src="docs/screenshot-appearance.png" alt="Appearance settings"></td>
+<td width="50%"><b>Control center system diagram: every part of Daru with its live state and moving data flows</b><br><img src="docs/screenshot-system-diagram.png" alt="System diagram"></td>
+</tr>
+<tr>
+<td><b>Command palette (Ctrl+K): jump to any page, change any setting, or search your logs</b><br><img src="docs/screenshot-command-palette.png" alt="Command palette"></td>
+<td><b>Who visits what: kinds of sites, top services and busiest devices for each home</b><br><img src="docs/screenshot-who-visits.png" alt="Who visits what"></td>
+</tr>
+</table>
+
+### More screenshots
+
+The screenshots below use made-up demo data (10.0.0.x hosts, example.com
+domains), so nothing in them comes from a real network.
 
 **Search with the Daru pipeline language and live charts:**
 
@@ -122,6 +151,232 @@ Capture works without root or wireshark-group membership: Daru captures with
 `tcpdump` (which carries `CAP_NET_RAW`) and decodes with `tshark`, or uses
 tshark directly where `dumpcap` is allowed to capture.
 
+## How Daru fits together
+
+```mermaid
+flowchart LR
+    subgraph Sources["Where data comes from"]
+        dev["Home devices<br/>phones, TVs, laptops"]
+        host["This computer<br/>system logs"]
+        remote["Other machines<br/>syslog, HEC, JSON"]
+        ids["Network monitor<br/>Suricata"]
+        scans["Scans<br/>59 recon tools"]
+    end
+    subgraph Daru["daru (one binary)"]
+        dns["Daru DNS"]
+        ingest["Ingest and<br/>field extraction"]
+        query["Query parser<br/>and SQL compiler"]
+        sched["Alert scheduler"]
+        notify["Notifications<br/>ntfy, Telegram, email, webhook"]
+        ui["Web UI<br/>embedded"]
+        gw["AI gateway"]
+        ctl["Control center"]
+    end
+    db[("ClickHouse")]
+    subgraph AI["Local and cloud models"]
+        ollama["Ollama"]
+        llama["llama.cpp"]
+        vllm["vLLM"]
+        cloud["Cloud providers"]
+    end
+    agents["Hermes and OpenClaw<br/>agents"]
+    browser["Browser or phone"]
+
+    dev --> dns --> ingest
+    host --> ingest
+    remote --> ingest
+    ids --> ingest
+    scans --> ingest
+    ingest --> db
+    query --> db
+    sched --> query
+    sched --> notify
+    browser --> ui --> query
+    agents --> gw
+    gw --> ollama & llama & vllm & cloud
+    ctl -. installs and runs .-> ollama & llama & vllm & agents
+```
+
+### Life of a log line
+
+```mermaid
+flowchart LR
+    A["Log line arrives<br/>HEC, raw, JSON, syslog,<br/>journald, DNS, Suricata"] --> B{"Token and<br/>rate limit OK?"}
+    B -- no --> R["Rejected<br/>and counted"]
+    B -- yes --> C["Fields extracted<br/>key=value, JSON, timestamps"]
+    C --> D["Stamped with home,<br/>device and location"]
+    D --> E[("Stored in ClickHouse<br/>per index, with retention")]
+    E --> F["Search, dashboards,<br/>reports"]
+    E --> G["Scheduled alerts"]
+    E --> H["Threat feed matching"]
+```
+
+### From a search to an incident
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant You
+    participant Sched as Alert scheduler
+    participant DB as ClickHouse
+    participant Inc as Incidents
+    participant Out as ntfy / Telegram / email / webhook
+    You->>Sched: Save a search as an alert (every N minutes, condition)
+    loop every minute
+        Sched->>DB: Run the search for its time window
+        DB-->>Sched: Result count and rows
+        alt condition met
+            Sched->>Out: Signed webhook
+            Sched->>Inc: Open a notable event (severity, MITRE tag)
+            Inc->>Out: Batched notification
+        else not met
+            Sched-->>Sched: Wait for the next run
+        end
+    end
+```
+
+```mermaid
+stateDiagram-v2
+    [*] --> new: alert fires
+    new --> in_progress: someone takes it
+    in_progress --> new: handed back
+    in_progress --> closed: resolved, with a note
+    new --> closed: false alarm
+    closed --> [*]
+```
+
+## Who visits what
+
+Daru can tell which device in your home visits which websites and services.
+Each device asks a DNS server for a site's address before visiting it; when
+devices ask Daru, it answers them (by asking your normal resolver) and notes
+which device asked for which name. Live traffic then shows each device with
+the services it uses (YouTube, Spotify, TikTok, banking, smart home,
+trackers and more), donut charts of kinds of sites and top services, the
+busiest devices, and a live feed of the latest lookups.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Phone as Phone in your home
+    participant Daru as Daru DNS (port 53 to 5354)
+    participant Up as Your normal resolver
+    participant DB as ClickHouse (dns index)
+    participant Page as Live traffic page
+    Phone->>Daru: What is the address of www.youtube.com?
+    Daru->>Up: Same question
+    Up-->>Daru: 142.250.x.x
+    Daru-->>Phone: 142.250.x.x
+    Daru->>DB: Phone (hardware address), home, youtube.com, service YouTube, category video
+    Page->>DB: Devices and services for this home
+    DB-->>Page: Phone uses YouTube 42 times today
+```
+
+Setup at each home takes two steps on the router: give this computer a fixed
+address, and set the router's first DNS server to it (with the router itself
+as the second, so the home keeps working when the computer leaves). The page
+shows these steps with the right addresses filled in.
+
+### Several homes
+
+If you carry the computer between homes, each home is kept apart. Daru
+recognises a home by its router's hardware address and Wi-Fi name, and a
+device by its own hardware address, so two devices that get the same IP in
+two different homes are never mixed up.
+
+```mermaid
+flowchart TD
+    J["Computer joins a Wi-Fi network"] --> R["Read the default route<br/>and the router's hardware address"]
+    R --> K{"Seen this router before?"}
+    K -- yes --> H["Same home<br/>names and history kept"]
+    K -- no --> N["New home added<br/>named after the Wi-Fi"]
+    H & N --> S["Every lookup is stamped with<br/>home id and device hardware address"]
+    S --> P["Home picker on Live traffic<br/>one home or all homes"]
+    N --> A["Allow phone access on this network<br/>one click adds the network and<br/>this computer's new address to the certificate"]
+```
+
+## AI agents and local models
+
+Two agents, Hermes and OpenClaw, work together on tasks you give them. They
+reach models only through Daru's AI gateway, which holds a key per agent,
+keeps a daily spending cap, and logs every request. Local model servers
+(Ollama, llama.cpp, vLLM) are installed and run from the Control center and
+join the gateway's model list by themselves while they run. "Try models"
+lets you chat with any model first and shows its speed in tokens per second.
+
+```mermaid
+flowchart LR
+    you["You"] -- task --> hermes["Hermes"]
+    hermes <-- talk --> openclaw["OpenClaw"]
+    hermes & openclaw -- per-agent key --> gw{"AI gateway<br/>spending cap, audit"}
+    you -- Try models --> gw
+    gw --> ollama["Ollama"] & llama["llama.cpp"] & vllm["vLLM"] & cloud["Cloud providers"]
+    guard["Person-only settings<br/>agents can never change them"] -.- gw
+```
+
+Agents never get the root password. They cannot change the spending cap,
+the AI switch, their own settings, scan permissions, users, Daru's settings,
+or phone access.
+
+## Control center
+
+Everything Daru uses, in one place, with no second web page: install or
+update with one click, start and stop services, change each one's settings,
+read its logs, download models that fit your hardware, and edit Daru's own
+settings. The **System diagram** tab draws every part with its live state.
+
+```mermaid
+stateDiagram-v2
+    [*] --> not_installed
+    not_installed --> installing: Install
+    installing --> installed: done
+    installing --> not_installed: failed, see the log
+    installed --> running: Start
+    running --> installed: Stop
+    running --> running: Restart or change settings
+    installed --> installing: Update
+    running --> connected: model server answers
+    connected --> running: server stops
+```
+
+## Appearance and customizing
+
+Open **Settings, Appearance** (or press `g` then `p`). Everything applies
+right away and is kept in your browser; Export and Import move your setup to
+another browser.
+
+```mermaid
+mindmap
+  root((Appearance))
+    Colours
+      Follow system, dark or light
+      Aurora, Midnight, Forest, Slate
+      Daylight, Paper, Mist
+      12 accents or any colour
+      Background glow
+    Layout
+      Compact, comfortable, spacious
+      Size 80 to 130 percent
+      Sharp, soft or round corners
+      Five fonts
+      Full or icon-only menu
+    Motion
+      Full, subtle or off
+      Follows the system setting
+    Charts
+      Area, line or bars
+    Pages
+      Start page
+      Pin favourites
+      Hide pages
+      Pick Overview sections
+```
+
+**Keyboard:** `Ctrl+K` opens the command palette; `?` lists shortcuts; `g`
+then a letter jumps to a page (`o` Overview, `s` Search, `l` Live traffic,
+`c` Control center, `p` Appearance and more); `t` switches light and dark;
+`[` collapses the side menu.
+
 ## God-mode orchestrators
 
 Two one-click actions fuse several tools into a single aggregated result:
@@ -135,6 +390,23 @@ Two one-click actions fuse several tools into a single aggregated result:
 ## Install (one command)
 
 Daru runs on Linux, macOS, Raspberry Pi, Windows, and Android (Termux).
+
+```mermaid
+flowchart TD
+    S(["./install.sh"]) --> G["Go toolchain<br/>and the daru binary"]
+    G --> C{"ClickHouse<br/>already answering?"}
+    C -- yes --> U["Use it"]
+    C -- no --> D{"Docker available?"}
+    D -- yes --> DC["Run it in Docker"]
+    D -- no --> HC["Install it in your home folder"]
+    U & DC & HC --> GEO["Location database"]
+    GEO --> AI["Node, World view, Hermes, OpenClaw,<br/>Ollama, llama.cpp, vLLM"]
+    AI --> SVC["systemd user service<br/>starts at boot"]
+    SVC --> ROOT{"Root parts?<br/>asks first"}
+    ROOT -- yes --> R["Recon tools and Suricata"]
+    ROOT -- no --> DONE
+    R --> DONE(["Summary of what worked<br/>and what to retry"])
+```
 
 **Linux, macOS, Raspberry Pi, Termux:**
 
@@ -710,21 +982,26 @@ def verify(secret: bytes, ts: str, sig: str, body: bytes) -> bool:
 
 ## Architecture
 
-```
-  forwarders / apps                 browser
-        | HEC / raw / JSON             | HTTPS
-        v                              v
-  +------------------------- daru (one binary) --------------------------+
-  |  ingest  ->  field extraction       search API  ->  Daru query parser |
-  |                     |                      |         -> SQL compiler   |
-  |  alert scheduler ---+----------------------+                          |
-  |  web UI (embedded)  |                      |                          |
-  +---------------------+----------------------+--------------------------+
-                        v                      v
-                     +---------------- ClickHouse ----------------+
-                     |  events, users, sessions, saved searches,  |
-                     |  dashboards, alerts, notable events        |
-                     +--------------------------------------------+
+```mermaid
+flowchart TB
+    fw["Forwarders and apps"] -- "HEC, raw, JSON, syslog" --> ing
+    br["Browser"] -- HTTPS --> ui
+    subgraph bin["daru (one binary)"]
+        ing["Ingest and field extraction"]
+        ui["Web UI (embedded)"] --> api["Search API"]
+        api --> qp["Daru query parser"] --> sql["SQL compiler"]
+        sch["Alert scheduler"] --> api
+        dns["Daru DNS"] --> ing
+        gw["AI gateway"]
+        cc["Control center"]
+    end
+    ing --> ch
+    sql --> ch
+    subgraph ch["ClickHouse"]
+        t1[("events, dns")]
+        t2[("users, sessions, settings")]
+        t3[("saved searches, dashboards,<br/>alerts, notable events")]
+    end
 ```
 
 ## Contributing
@@ -744,7 +1021,8 @@ administration, LDAP, OIDC, and SAML sign in, per-index access control and
 retention, ingest rate limits and scan quotas, readiness and Prometheus
 metrics, signed webhooks, the recon subsystem with 59 tools, network
 discovery and per-device intelligence, Live Monitor packet capture, and
-offline PCAP analysis.
+offline PCAP analysis, Who visits what with several homes, AI agents with
+a gateway and local models, the Control center, and the Appearance page.
 
 ## License
 

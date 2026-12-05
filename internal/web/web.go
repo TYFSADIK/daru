@@ -13,19 +13,22 @@ import (
 //go:embed static
 var content embed.FS
 
-// assetVersion is a short hash of the main JS bundle. It is computed once at
-// startup and appended as a query string (?v=...) to app.js and style.css in
+// assetVersion is a short hash of the scripts and the stylesheet. It is
+// computed once at startup and appended as a query string (?v=...) to them in
 // index.html, so a new deploy can never serve a stale bundle against a new
 // API. The hash changes only when the bundle changes.
 var assetVersion string
 
 func init() {
-	b, err := content.ReadFile("static/app.js")
-	if err != nil {
-		return
+	h := sha256.New()
+	for _, name := range []string{"static/app.js", "static/ui.js", "static/style.css"} {
+		b, err := content.ReadFile(name)
+		if err != nil {
+			return
+		}
+		h.Write(b)
 	}
-	sum := sha256.Sum256(b)
-	assetVersion = hex.EncodeToString(sum[:])[:12]
+	assetVersion = hex.EncodeToString(h.Sum(nil))[:12]
 }
 
 // Handler serves the UI, falling back to index.html for client-side routes.
@@ -87,6 +90,7 @@ func serveIndex(w http.ResponseWriter, r *http.Request, sub fs.FS) {
 	if assetVersion != "" {
 		html := string(b)
 		html = strings.ReplaceAll(html, `src="app.js"`, `src="app.js?v=`+assetVersion+`"`)
+		html = strings.ReplaceAll(html, `src="ui.js"`, `src="ui.js?v=`+assetVersion+`"`)
 		html = strings.ReplaceAll(html, `href="style.css"`, `href="style.css?v=`+assetVersion+`"`)
 		_, _ = w.Write([]byte(html))
 		return
