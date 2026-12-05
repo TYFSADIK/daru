@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/TYFSADIK/daru/internal/store"
@@ -325,22 +324,12 @@ func (r *Reader) loadOffset(ctx context.Context) (uint64, int64) {
 	v, _ := r.st.GetSetting(ctx, offsetKey)
 	var ino uint64
 	var off int64
-	fmt.Sscanf(v, "%d:%d", &ino, &off)
+	_, _ = fmt.Sscanf(v, "%d:%d", &ino, &off)
 	return ino, off
 }
 
 func (r *Reader) saveOffset(ctx context.Context, ino uint64, off int64) {
 	_ = r.st.SetSetting(ctx, offsetKey, fmt.Sprintf("%d:%d", ino, off))
-}
-
-func inode(fi os.FileInfo) uint64 {
-	if fi == nil {
-		return 0
-	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
-		return st.Ino
-	}
-	return 0
 }
 
 func sleep(ctx context.Context, d time.Duration) bool {

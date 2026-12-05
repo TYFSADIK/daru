@@ -704,8 +704,7 @@ func progressFrom(s string) (float64, bool) {
 		return 0, false
 	}
 	var f float64
-	fmt.Sscanf(m[len(m)-1][1], "%g", &f)
-	if f < 0 || f > 100 {
+	if _, err := fmt.Sscanf(m[len(m)-1][1], "%g", &f); err != nil || f < 0 || f > 100 {
 		return 0, false
 	}
 	return f / 100, true

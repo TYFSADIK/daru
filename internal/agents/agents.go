@@ -24,7 +24,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/TYFSADIK/daru/internal/store"
@@ -485,7 +484,7 @@ func (r *Runner) runTurn(ctx context.Context, c *Conversation, s *Settings, agen
 	defer cancel()
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir = r.work
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownGroup(cmd)
 	path := filepath.Join(r.home, "bin") + ":" + os.Getenv("PATH")
 	home, _ := os.UserHomeDir()
 	path += ":" + filepath.Join(home, ".local", "bin") + ":" + filepath.Join(home, ".local", "opt", "node", "bin")
@@ -501,9 +500,7 @@ func (r *Runner) runTurn(ctx context.Context, c *Conversation, s *Settings, agen
 	go func() {
 		select {
 		case <-tctx.Done():
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
-			time.Sleep(3 * time.Second)
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			stopGroup(cmd)
 		case <-done:
 		}
 	}()
@@ -835,7 +832,7 @@ func toInt(v any) int {
 		return int(n)
 	case string:
 		var n int
-		fmt.Sscanf(x, "%d", &n)
+		_, _ = fmt.Sscanf(x, "%d", &n)
 		return n
 	case int64:
 		return int(x)

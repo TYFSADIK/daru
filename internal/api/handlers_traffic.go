@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/TYFSADIK/daru/internal/auth"
@@ -253,13 +254,8 @@ func toInt64(v any) int64 {
 		return int64(x)
 	case int64:
 		return x
-	case string:
-		var n int64
-		fmt.Sscan(x, &n)
-		return n
 	}
-	var n int64
-	fmt.Sscan(fmt.Sprint(v), &n)
+	n, _ := strconv.ParseInt(strings.TrimSpace(fmt.Sprint(v)), 10, 64)
 	return n
 }
 

@@ -55,9 +55,6 @@ type Config struct {
 	LastSummary string `json:"last_summary,omitempty"` // date of the last summary sent
 }
 
-// Secret fields are never sent back to the browser in clear.
-var secretFields = []string{"ntfy_token", "telegram_token", "smtp_pass"}
-
 // Mask is the placeholder shown for a stored secret.
 const Mask = "********"
 

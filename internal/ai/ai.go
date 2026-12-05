@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -211,10 +212,10 @@ func (s *Service) Save(ctx context.Context, in *Config) error {
 	}
 	for i := range in.Providers {
 		p := &in.Providers[i]
-		switch k := strings.TrimSpace(p.APIKey); {
-		case k == "-":
+		switch k := strings.TrimSpace(p.APIKey); k {
+		case "-":
 			p.APIKey = ""
-		case k == "":
+		case "":
 			p.APIKey = prev[p.ID]
 		default:
 			sealed, err := s.box.Seal(k)
@@ -361,8 +362,7 @@ func toF(v any) float64 {
 		f, _ := x.Float64()
 		return f
 	case string:
-		var f float64
-		fmt.Sscanf(x, "%g", &f)
+		f, _ := strconv.ParseFloat(strings.TrimSpace(x), 64)
 		return f
 	case int64:
 		return float64(x)
