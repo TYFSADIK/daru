@@ -21,7 +21,7 @@ var assetVersion string
 
 func init() {
 	h := sha256.New()
-	for _, name := range []string{"static/app.js", "static/ui.js", "static/style.css"} {
+	for _, name := range []string{"static/app.js", "static/ui.js", "static/wifi.js", "static/style.css"} {
 		b, err := content.ReadFile(name)
 		if err != nil {
 			return
@@ -91,6 +91,7 @@ func serveIndex(w http.ResponseWriter, r *http.Request, sub fs.FS) {
 		html := string(b)
 		html = strings.ReplaceAll(html, `src="app.js"`, `src="app.js?v=`+assetVersion+`"`)
 		html = strings.ReplaceAll(html, `src="ui.js"`, `src="ui.js?v=`+assetVersion+`"`)
+		html = strings.ReplaceAll(html, `src="wifi.js"`, `src="wifi.js?v=`+assetVersion+`"`)
 		html = strings.ReplaceAll(html, `href="style.css"`, `href="style.css?v=`+assetVersion+`"`)
 		_, _ = w.Write([]byte(html))
 		return

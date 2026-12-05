@@ -18,6 +18,7 @@ import (
 	"github.com/TYFSADIK/daru/internal/intel"
 	"github.com/TYFSADIK/daru/internal/netdns"
 	"github.com/TYFSADIK/daru/internal/notify"
+	"github.com/TYFSADIK/daru/internal/wifi"
 	"log/slog"
 	"net"
 	"net/http"
@@ -479,6 +480,14 @@ func serve(log *slog.Logger) {
 	homes := homenet.NewRegistry(ctx, st)
 	srv.Homes = homes
 	go homes.Run(ctx)
+
+	// Wi-Fi analysis: monitor mode, scanning, capture, authorized testing and
+	// cracking. On unless DARU_WIFI=0. The radio tools need root; when Daru is
+	// not root they report that and the operator runs the install/setup once.
+	if os.Getenv("DARU_WIFI") != "0" {
+		srv.Wifi = wifi.NewManager()
+		defer srv.Wifi.StopAll()
+	}
 
 	// Network DNS server: devices that use it show up in Live traffic with
 	// the sites they visit (DARU_DNS_LISTEN, for example 0.0.0.0:5354).
