@@ -58,31 +58,31 @@ var Catalog = []Tool{
 	{ID: "aircrack-ng", Name: "Aircrack-ng suite", Group: GroupCapture, Binary: "airmon-ng", Package: "aircrack-ng", Source: "repo",
 		Desc:         "The core suite: airmon-ng (monitor mode), airodump-ng (scan and capture), aireplay-ng (injection), aircrack-ng (crack).",
 		NeedsMonitor: true, Provides: []string{"airmon-ng", "airodump-ng", "aireplay-ng", "aircrack-ng"}},
-	{ID: "hcxdumptool", Name: "hcxdumptool", Group: GroupCapture, Binary: "hcxdumptool", Package: "hcxdumptool", Source: "repo",
+	{ID: "hcxdumptool", Name: "hcxdumptool", Group: GroupCapture, Binary: "hcxdumptool", Package: "hcxdumptool", Source: "copr:caiobruno/fedora-packages",
 		Desc: "Capture PMKIDs and handshakes straight into a hashcat-ready file, no client needed.", NeedsMonitor: true, Offensive: true},
 	{ID: "kismet", Name: "Kismet", Group: GroupCapture, Binary: "kismet", Package: "kismet", Source: "repo",
 		Desc: "Wireless detector and sniffer with its own web interface; logs every AP and client it sees.", NeedsMonitor: true, WebUI: "http://127.0.0.1:2501"},
 	{ID: "wireshark", Name: "Wireshark / tshark", Group: GroupCapture, Binary: "tshark", Package: "wireshark-cli", Source: "repo",
 		Desc: "Decode captured frames in depth. Daru's Live Monitor already uses tshark; here it opens monitor-mode captures.", Provides: []string{"tshark", "dumpcap"}},
-	{ID: "horst", Name: "horst", Group: GroupCapture, Binary: "horst", Package: "horst", Source: "rpmfusion",
+	{ID: "horst", Name: "horst", Group: GroupCapture, Binary: "horst", Source: "git:https://github.com/br101/horst.git",
 		Desc: "Lightweight 802.11 analyzer: a fast live view of nodes, signal and channel use in the terminal.", NeedsMonitor: true},
 
 	// Scanning and discovery
 	{ID: "wavemon", Name: "wavemon", Group: GroupScan, Binary: "wavemon", Package: "wavemon", Source: "repo",
 		Desc: "Live signal, noise and link quality for a managed interface. Good for aiming an antenna."},
-	{ID: "wash", Name: "Wash", Group: GroupScan, Binary: "wash", Package: "reaver", Source: "rpmfusion",
+	{ID: "wash", Name: "Wash", Group: GroupScan, Binary: "wash", Package: "reaver", Source: "repo",
 		Desc: "Scan for access points with WPS enabled and show whether they are locked.", NeedsMonitor: true, Provides: []string{"wash", "reaver"}},
 
 	// WPS testing
-	{ID: "reaver", Name: "Reaver", Group: GroupWPS, Binary: "reaver", Package: "reaver", Source: "rpmfusion",
+	{ID: "reaver", Name: "Reaver", Group: GroupWPS, Binary: "reaver", Package: "reaver", Source: "repo",
 		Desc: "Test WPS PIN strength on an access point you own.", NeedsMonitor: true, Offensive: true},
-	{ID: "bully", Name: "Bully", Group: GroupWPS, Binary: "bully", Package: "bully", Source: "copr:securedisk/bully",
+	{ID: "bully", Name: "Bully", Group: GroupWPS, Binary: "bully", Package: "bully", Source: "copr:caiobruno/fedora-packages",
 		Desc: "An alternative WPS PIN tester, sometimes more reliable than Reaver.", NeedsMonitor: true, Offensive: true},
-	{ID: "pixiewps", Name: "Pixiewps", Group: GroupWPS, Binary: "pixiewps", Package: "pixiewps", Source: "copr:securedisk/pixiewps",
+	{ID: "pixiewps", Name: "Pixiewps", Group: GroupWPS, Binary: "pixiewps", Package: "pixiewps", Source: "repo",
 		Desc: "Offline WPS PIN recovery (pixie-dust) from data Reaver or Bully collect.", Offensive: true},
 
 	// Active testing
-	{ID: "mdk4", Name: "MDK4", Group: GroupActive, Binary: "mdk4", Package: "mdk4", Source: "copr:securedisk/mdk4",
+	{ID: "mdk4", Name: "MDK4", Group: GroupActive, Binary: "mdk4", Package: "mdk4", Source: "copr:caiobruno/fedora-packages",
 		Desc: "Stress-test your own 802.11: deauthentication, beacon and authentication floods. Resilience testing only.", NeedsMonitor: true, Offensive: true},
 
 	// Rogue AP and evil twin
@@ -90,7 +90,7 @@ var Catalog = []Tool{
 		Desc: "Rogue-AP framework that runs phishing pages, to test whether people on your network can be fooled.", NeedsMonitor: true, Offensive: true},
 	{ID: "eaphammer", Name: "EAPHammer", Group: GroupRogue, Binary: "eaphammer", Source: "git:https://github.com/s0lst1c3/eaphammer.git",
 		Desc: "Test WPA2-Enterprise: evil-twin captures of RADIUS credentials against networks you run.", NeedsMonitor: true, Offensive: true},
-	{ID: "hostapd-wpe", Name: "hostapd-wpe", Group: GroupRogue, Binary: "hostapd-wpe", Package: "hostapd-wpe", Source: "copr:securedisk/hostapd-wpe",
+	{ID: "hostapd-wpe", Name: "hostapd-wpe", Group: GroupRogue, Binary: "hostapd-wpe", Package: "hostapd-wpe", Source: "copr:caiobruno/fedora-packages",
 		Desc: "A patched hostapd that acts as a rogue enterprise AP to capture credentials for testing.", NeedsMonitor: true, Offensive: true},
 
 	// Password recovery
@@ -98,21 +98,21 @@ var Catalog = []Tool{
 		Desc: "Recover Wi-Fi passwords from a captured handshake or PMKID. Uses the GPU when one is available."},
 	{ID: "john", Name: "John the Ripper", Group: GroupCrack, Binary: "john", Package: "john", Source: "repo",
 		Desc: "A second cracking engine with flexible word mangling rules.", Provides: []string{"john"}},
-	{ID: "cowpatty", Name: "coWPAtty", Group: GroupCrack, Binary: "cowpatty", Package: "cowpatty", Source: "copr:securedisk/cowpatty",
+	{ID: "cowpatty", Name: "coWPAtty", Group: GroupCrack, Binary: "cowpatty", Package: "cowpatty", Source: "repo",
 		Desc: "A focused WPA-PSK dictionary attack against a captured handshake."},
 	{ID: "hcxtools", Name: "hcxtools", Group: GroupCrack, Binary: "hcxpcapngtool", Package: "hcxtools", Source: "repo",
 		Desc: "Convert captures into hashcat and John formats (hcxpcapngtool) and inspect them.", Provides: []string{"hcxpcapngtool", "hcxhashtool"}},
-	{ID: "crunch", Name: "Crunch", Group: GroupCrack, Binary: "crunch", Package: "crunch", Source: "copr:securedisk/crunch",
+	{ID: "crunch", Name: "Crunch", Group: GroupCrack, Binary: "crunch", Package: "crunch", Source: "copr:caiobruno/fedora-packages",
 		Desc: "Generate wordlists from a pattern (length, character set) for a dictionary attack."},
 
 	// Frameworks
-	{ID: "wifite", Name: "Wifite2", Group: GroupFramework, Binary: "wifite", Package: "wifite", Source: "pip",
+	{ID: "wifite", Name: "Wifite2", Group: GroupFramework, Binary: "wifite", Package: "wifite", Source: "copr:caiobruno/fedora-packages",
 		Desc: "An automated attack runner that drives the Aircrack suite, Reaver and others against targets you choose.", NeedsMonitor: true, Offensive: true},
-	{ID: "airgeddon", Name: "Airgeddon", Group: GroupFramework, Binary: "airgeddon", Source: "git:https://github.com/v1s1t0r1sh3r3/airgeddon.git",
+	{ID: "airgeddon", Name: "Airgeddon", Group: GroupFramework, Binary: "airgeddon", Package: "airgeddon", Source: "copr:caiobruno/fedora-packages",
 		Desc: "A menu-driven wrapper over the whole Wi-Fi toolkit. Daru launches it in a terminal; it runs its own menus.", NeedsMonitor: true, Offensive: true},
 	{ID: "fern", Name: "Fern Wifi Cracker", Group: GroupFramework, Binary: "fern-wifi-cracker", Source: "git:https://github.com/savio-code/fern-wifi-cracker.git",
 		Desc: "A graphical cracker for WEP/WPA/WPS. It has its own window, launched on this computer.", NeedsMonitor: true, Offensive: true},
-	{ID: "bettercap", Name: "Bettercap", Group: GroupFramework, Binary: "bettercap", Package: "bettercap", Source: "repo",
+	{ID: "bettercap", Name: "Bettercap", Group: GroupFramework, Binary: "bettercap", Package: "bettercap", Source: "copr:caiobruno/fedora-packages",
 		Desc: "A network and Wi-Fi attack framework with its own web interface (the ui caplet).", NeedsMonitor: true, Offensive: true, WebUI: "http://127.0.0.1:8083"},
 
 	// Utilities
