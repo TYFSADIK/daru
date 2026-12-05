@@ -465,7 +465,7 @@ func (r *Runner) runTurn(ctx context.Context, c *Conversation, s *Settings, agen
 	gateway := r.daruURL + "/ai/v1"
 	timeout := time.Duration(s.TurnTimeout) * time.Minute
 	override, _ := json.Marshal(map[string]any{"models": map[string]any{"mode": "merge", "providers": map[string]any{"daru": map[string]any{
-		"baseUrl": gateway, "apiKey": key, "api": "openai-completions",
+		"baseUrl": gateway, "apiKey": key, "api": "openai-completions", "timeoutSeconds": int(timeout.Seconds()),
 		"models": []map[string]any{{"id": as.Model, "name": as.Model, "input": []string{"text"}, "contextWindow": 131072, "maxTokens": 16384, "reasoning": Thinks(as.Model)}}}}}})
 	vars := map[string]string{"{bin}": r.Installed(s)[agent], "{prompt_file}": pf, "{model}": as.Model, "{gateway}": gateway, "{key}": key,
 		"{workspace}": r.work, "{timeout_s}": fmt.Sprint(int(timeout.Seconds())), "{openclaw_override}": string(override)}
