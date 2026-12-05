@@ -131,7 +131,7 @@ function timeTd(v, fallback = "-") {
 }
 
 function toast(msg, kind = "info") {
-  const t = el("div", { class: "notice", style: "position:fixed;top:16px;right:16px;z-index:999;max-width:360px" }, msg);
+  const t = el("div", { class: "notice ui-toast", role: "status", style: "position:fixed;top:16px;right:16px;z-index:999;max-width:360px" }, msg);
   if (kind === "error") t.style.borderLeftColor = "var(--red)";
   document.body.appendChild(t);
   setTimeout(() => t.remove(), 4000);
@@ -314,7 +314,12 @@ function showApp() {
     foot.insertBefore(el("div", { class: "foot-actions", id: "help-actions" }, exp,
       el("button", { class: "btn-ghost btn-sm", onclick: openGlossary, title: "What do these words mean?" }, "Glossary")), foot.querySelector(".foot-actions"));
   }
-  if (!location.hash) location.hash = "#/overview";
+  if (foot && !document.getElementById("cmdk-btn")) {
+    const nav = document.getElementById("nav");
+    nav.parentNode.insertBefore(el("button", { class: "ui-cmdk-btn", id: "cmdk-btn", type: "button", title: "Find any page, setting or action (Ctrl+K)", onclick: () => uiPalette() },
+      lineIcon("search", 16), el("span", { class: "nav-label" }, "Find anything"), el("kbd", { class: "nav-label" }, "Ctrl K")), nav);
+  }
+  if (!location.hash) location.hash = (typeof uiPref === "function" && uiPref("start")) || "#/overview";
   route();
 }
 
@@ -333,6 +338,7 @@ const ROUTES = [
   { path: "#/agents", label: "Agents", icon: "", min: "admin", render: renderAgents, group: "AI" },
   { path: "#/control", label: "Control center", icon: "", min: "admin", render: renderControl, group: "Settings" },
   { path: "#/admin", label: "Admin", icon: "◈", min: "admin", render: renderAdmin, group: "Settings" },
+  { path: "#/appearance", label: "Appearance", icon: "", min: "user", render: (v) => renderAppearance(v), group: "Settings" },
   { path: "#/account", label: "Account", icon: "◔", min: "user", render: renderAccount, group: "Settings" },
 ];
 
@@ -352,6 +358,7 @@ const NAV_ICONS = {
   "#/agents": [["path", { d: "M4 5h11a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" }], ["path", { d: "M19 9h1a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-1v3l-4-3h-4" }]],
   "#/control": [["rect", { x: 3, y: 4, width: 18, height: 6, rx: 1.5 }], ["rect", { x: 3, y: 14, width: 18, height: 6, rx: 1.5 }], ["circle", { cx: 7, cy: 7, r: 0.9 }], ["circle", { cx: 7, cy: 17, r: 0.9 }], ["path", { d: "M12 7h5M12 17h5" }]],
   "#/admin": [["path", { d: "M4 7h10M18 7h2M4 17h2M10 17h10" }], ["circle", { cx: 16, cy: 7, r: 2 }], ["circle", { cx: 8, cy: 17, r: 2 }]],
+  "#/appearance": [["path", { d: "M12 3a9 9 0 1 0 0 18c1.3 0 2-.8 2-1.8 0-1.2-1-1.6-1-2.7 0-1 .8-1.5 1.8-1.5H17a4 4 0 0 0 4-4C21 6.5 17 3 12 3z" }], ["circle", { cx: 7.5, cy: 11, r: 1.1 }], ["circle", { cx: 10, cy: 7, r: 1.1 }], ["circle", { cx: 14.5, cy: 7, r: 1.1 }]],
   "#/account": [["circle", { cx: 12, cy: 8.5, r: 3.8 }], ["path", { d: "M4.5 20c1.3-3.6 4.2-5.3 7.5-5.3s6.2 1.7 7.5 5.3" }]],
 };
 function navIcon(path, fallback) {
@@ -373,11 +380,16 @@ function buildNav() {
   const nav = document.getElementById("nav");
   nav.innerHTML = "";
   let group = "";
-  for (const r of ROUTES) {
-    if (!roleAtLeast(ME.role, r.min)) continue;
+  const pinned = typeof uiPref === "function" ? uiPref("pinned") || [] : [];
+  const hidden = typeof uiPref === "function" ? uiPref("hidden") || [] : [];
+  const link = (r) => el("a", { href: r.path, "data-path": r.path, title: r.label }, navIcon(r.path, r.icon), el("span", { class: "nav-label" }, r.label));
+  const allowed = ROUTES.filter((r) => roleAtLeast(ME.role, r.min));
+  const pins = allowed.filter((r) => pinned.includes(r.path));
+  if (pins.length) { nav.appendChild(el("div", { class: "nav-group" }, "Pinned")); for (const r of pins) nav.appendChild(link(r)); }
+  for (const r of allowed) {
+    if (pinned.includes(r.path) || (hidden.includes(r.path) && r.path !== "#/appearance")) continue;
     if (r.group && r.group !== group) { group = r.group; nav.appendChild(el("div", { class: "nav-group" }, group)); }
-    nav.appendChild(el("a", { href: r.path, "data-path": r.path },
-      navIcon(r.path, r.icon), r.label));
+    nav.appendChild(link(r));
   }
 }
 
@@ -385,6 +397,7 @@ window.addEventListener("hashchange", route);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSidebar(); });
 function route() {
   closeSidebar();
+  if (typeof uiEnter === "function") uiEnter(document.getElementById("view"));
   const hash = location.hash || "#/overview";
   const parts = hash.split("/");
   const base = "#/" + parts[1];
@@ -578,7 +591,7 @@ function openGlossary() {
 }
 
 // ===================== MOTION =====================
-const reduceMotion = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reduceMotion = () => document.documentElement.dataset.motion ? document.documentElement.dataset.motion !== "full" : !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
 // ovCountUp animates every [data-count] number in root from 0 to its value.
 function ovCountUp(root) {
@@ -903,6 +916,7 @@ const PAGE_HELP = {
   "Live Monitor": "Watch your network right now: interfaces, Wi-Fi, and live packets. Use it to see who is talking to whom at this moment.",
   "Recon & scanning": "Check your own devices and websites for weaknesses. Pick a ready-made task below (easiest), or choose a specific tool. Only scan things you own or have written permission to test.",
   "Administration": "Settings for the whole system: users and roles, log folders (indexes), ingest tokens for log senders, and the audit log.",
+  "Appearance": "Colours, light or dark, spacing, size, animations, chart style, the start page and which pages the menu shows.",
   "Account": "Your own settings: password, two-factor sign-in, and where you are signed in.",
   "Control center": "Everything Daru uses, in one place: install, update, start and stop the local model servers, the AI agents and the globe, download models, read logs, and change Daru's own settings.",
   Agents: "Two AI agents, Hermes and OpenClaw, work together on tasks you give them. They can use this computer and Daru, and you see every message, command and result live. Add AI models from any company or your own hardware under AI models; the AI switch stops everything at once.",
@@ -1912,6 +1926,7 @@ async function renderOverview(view) {
       body.innerHTML = "";
       body.classList.toggle("ov-anim", first && !reduceMotion());
       drawOverview(body, r.overview || {}, r.process || null, tools, dbReady, mapSlot);
+      if (typeof uiOverviewTidy === "function") uiOverviewTidy(body);
       if (first) { ovStagger(body); ovCountUp(body); }
       first = false;
       window.scrollTo(0, y);
@@ -1990,6 +2005,7 @@ function drawOverview(body, ov, proc, tools, dbReady, mapSlot) {
   kpis.appendChild(ovKpi({ label: "Scans · " + rangeLabel, value: rc.scans || 0, delta: ovDelta(rc.scans, rc.scans_previous),
     sub: `avg ${fmtDuration(rc.avg_scan_seconds)} · ${ovNum(rc.schedules_enabled || 0)} scheduled`, onclick: () => { location.hash = "#/recon"; } }));
   body.appendChild(kpis);
+  if (typeof uiOverviewVisuals === "function") uiOverviewVisuals(body, ov);
 
   // ---- Network map (redrawn only when devices or risk change) ----
   const mapCard = ovCard("Your network", "live · updates with each refresh");
@@ -2388,11 +2404,12 @@ function renderViz(r) {
   const xKey = r.kind === "timechart" ? "_time" : cols[0];
   const isTime = xKey === "_time";
   const xLabel = (v) => isTime ? fmtTime(v).slice(5, 16) : String(v == null ? "" : v);
+  if (isTime && r.rows.length > 1 && typeof uiTimeViz === "function" && uiPref("chart") !== "bars") return uiTimeViz(r, series, xLabel);
   let max = 0;
   for (const row of r.rows) for (const s of series) max = Math.max(max, Number(row[s]) || 0);
   const top = niceMax(max);
 
-  const palette = ["#5e81f4", "#4bb4a0", "#d6a24b", "#c97b6a", "#8b86d4", "#5aa9d6", "#a77bbf", "#6aa86b", "#c98aa8", "#7f8ca3", "#4e9e86", "#b06f6f"];
+  const palette = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)", "var(--c7)", "var(--c8)"];
   const chart = el("div", { class: "chart" });
   const legend = el("div", { class: "viz-legend" });
   series.forEach((s, i) => legend.appendChild(el("span", {},
@@ -4937,13 +4954,14 @@ async function renderControl(view) {
   view.appendChild(pageHead("Control center", "Install, run, configure and connect everything Daru uses"));
   const tabs = el("div", { class: "results-tabs", style: "margin-bottom:16px" });
   const body = el("div", {});
-  const defs = [["components", "Components"], ["models", "Local models"], ["daru", "Daru settings"]];
+  const defs = [["map", "System diagram"], ["components", "Components"], ["models", "Local models"], ["daru", "Daru settings"]];
   const wanted = (location.hash.split("/")[2] || "").toLowerCase();
   let active = defs.some(([t]) => t === wanted) ? wanted : "components";
   function draw() {
     body.innerHTML = "";
     if (active === "models") ccModels(body);
     else if (active === "daru") ccDaru(body);
+    else if (active === "map") uiSystemMap(body);
     else ccComponents(body);
     [...tabs.children].forEach((c) => c.classList.toggle("active", c.dataset.t === active));
   }
@@ -5202,6 +5220,11 @@ async function ccHardware(body, ollama) {
   let h;
   try { h = await API.get("/api/control/hardware"); } catch (ex) { card.lastChild.textContent = ex.message; return; }
   card.lastChild.remove();
+  if (typeof uiRing === "function" && h.ram_mb) {
+    card.appendChild(el("div", { class: "ui-rings" },
+      uiRing(((h.ram_mb - h.ram_free_mb) / h.ram_mb) * 100, "Memory in use", (h.ram_free_mb / 1024).toFixed(1) + " GB free of " + Math.round(h.ram_mb / 1024) + " GB"),
+      uiRing(Math.min(100, (h.cores / 16) * 100), h.cores + " threads", "processor", "good")));
+  }
   const gpu = (h.gpus || []).map((g) => g.name + (g.ready ? " (used for models" + (g.vram_mb ? ", " + Math.round(g.vram_mb / 1024) + " GB" : "") + ")" : g.driver ? " (" + g.driver + ", not used for models)" : "")).join("; ") || "none found";
   const row = (k, v) => el("div", { class: "cc-hw" }, el("span", { class: "meta" }, k), el("span", {}, v));
   card.append(row("Processor", (h.cpu || "unknown") + ", " + h.cores + " threads"),
@@ -5349,7 +5372,9 @@ function liveWho(view) {
   const meta = el("span", { class: "meta" }, "");
   sec.appendChild(el("div", { class: "live-head" }, el("h3", {}, "Who visits what"), meta, el("span", { style: "flex:1" }), homeSel, rename, range));
   const here = el("div", {}), setup = el("div", {}), top = el("div", { class: "who-top" }), table = el("div", {}), detail = el("div", {}), feedWrap = el("div", {});
-  sec.append(here, setup, top, table, detail, feedWrap);
+  const vis = el("div", { class: "who-vis" });
+  let visSig = "";
+  sec.append(here, setup, top, vis, table, detail, feedWrap);
   view.appendChild(sec);
   let homes = null, status = null;
 
@@ -5414,6 +5439,18 @@ function liveWho(view) {
     whoSetup(setup, status, homes, others === 0 && (WHO.home === cur.id || WHO.home === "all"));
     top.innerHTML = "";
     if (r.services.length) top.append(el("span", { class: "meta" }, "Most used: "), ...r.services.map(whoChip));
+    const sig = JSON.stringify(r.services.map((x) => [x.name, x.count]));
+    if (sig !== visSig && typeof uiDonut === "function") {
+      visSig = sig;
+      vis.innerHTML = "";
+      if (r.services.length) {
+        const cats = {};
+        for (const x of r.services) cats[x.category] = (cats[x.category] || 0) + Number(x.count);
+        vis.append(el("div", { class: "card" }, el("h4", { class: "ov-sub" }, "Kinds of sites"), uiDonut(Object.entries(cats).map(([k, v]) => ({ key: k, count: v, cls: whoCat(k) })), { label: "lookups", size: 140 })),
+          el("div", { class: "card" }, el("h4", { class: "ov-sub" }, "Top services"), uiDonut(r.services.map((x) => ({ key: x.name, count: x.count, cls: whoCat(x.category) })), { label: "lookups", size: 140 })),
+          el("div", { class: "card" }, el("h4", { class: "ov-sub" }, "Busiest devices"), ovBars(r.devices.slice().sort((a, b) => b.lookups - a.lookups).slice(0, 6).map((x) => ({ key: x.name || x.ip || x.key, count: x.lookups })), { mono: false })));
+      }
+    }
     table.innerHTML = "";
     if (!r.devices.length) {
       table.appendChild(el("div", { class: "empty" }, "Nothing seen in this home and time range yet."));
