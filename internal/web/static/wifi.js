@@ -84,7 +84,7 @@ function wfAdapterCard(a, reload) {
       if (a.carries_internet && path === "/api/wifi/monitor/start" && !confirm(a.iface + " looks like it is carrying your internet. Monitor mode will cut its connection. Continue?")) return;
       btn.disabled = true;
       try { const r = await API.post(path, { iface: a.iface }); toast(label + ": done", "info"); if (r.log) wfShowLog(label, r.log); reload(); }
-      catch (ex) { toast(ex.message, "error"); btn.disabled = false; }
+      catch (ex) { toast(ex.message, "error"); if (ex.data && ex.data.log) wfShowLog(label + " failed", ex.message + "\n\n" + ex.data.log); btn.disabled = false; }
     });
     return btn;
   };
@@ -293,7 +293,8 @@ async function wfCrack(body) {
       const up = el("input", { type: "file", style: "display:none" });
       up.addEventListener("change", async () => {
         const fd = new FormData(); fd.append("file", up.files[0]);
-        try { await fetch("/api/wifi/wordlists", { method: "POST", body: fd, headers: { "X-CSRF-Token": csrfToken() } }).then((r) => { if (!r.ok) throw new Error("upload failed"); }); toast("Uploaded", "info"); loadWL(); }
+        const tok = csrfToken();
+        try { await fetch("/api/wifi/wordlists", { method: "POST", body: fd, headers: tok ? { "X-Daru-CSRF": tok } : {} }).then((r) => { if (!r.ok) throw new Error("upload failed"); }); toast("Uploaded", "info"); loadWL(); }
         catch (ex) { toast(ex.message, "error"); }
       });
       const upBtn = el("button", { class: "btn-ghost btn-sm" }, "Upload a wordlist");

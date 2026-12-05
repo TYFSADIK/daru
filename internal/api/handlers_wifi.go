@@ -149,7 +149,7 @@ func (s *Server) handleWifiMonitorStart(w http.ResponseWriter, r *http.Request) 
 	out, err := s.Wifi.StartMonitor(r.Context(), req.Iface)
 	s.audit(r, "wifi.monitor_start", s.actor(r), "iface", req.Iface, "ok", err == nil)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "log": out})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "log": out})

@@ -78,5 +78,33 @@ grant tcpdump  "cap_net_raw,cap_net_admin+eip"
 # tshark captures through dumpcap; grant the helper, not tshark itself.
 grant dumpcap  "cap_net_raw,cap_net_admin+eip"
 
+# --- Wi-Fi analysis tools ---
+# Monitor mode and the capture/injection tools need raw sockets and the ability
+# to change interface state. iw and ip set monitor mode and bring the interface
+# up and down; the rest capture, inject or change the hardware address. Granting
+# caps to these specific binaries lets the Wi-Fi section work while Daru stays a
+# normal-user process (so your phone can still reach it on the LAN).
+WIFI_CAPS="cap_net_raw,cap_net_admin+eip"
+say "Granting capabilities to Wi-Fi analysis tools"
+grant iw          "cap_net_admin+eip"
+grant ip          "cap_net_admin+eip"
+grant airodump-ng "$WIFI_CAPS"
+grant aireplay-ng "$WIFI_CAPS"
+grant airmon-ng   "$WIFI_CAPS"
+grant hcxdumptool "$WIFI_CAPS"
+grant mdk4        "$WIFI_CAPS"
+grant reaver      "$WIFI_CAPS"
+grant wash        "$WIFI_CAPS"
+grant bully       "$WIFI_CAPS"
+grant horst       "$WIFI_CAPS"
+grant bettercap   "cap_net_raw,cap_net_admin,cap_net_bind_service+eip"
+grant macchanger  "cap_net_admin+eip"
+# kismet ships its own capture helpers that take the capability; grant those
+# when present so kismet can source from the adapter without root.
+for h in kismet_cap_linux_wifi kismet_cap_linux_bluetooth; do
+  p=$(command -v "$h" 2>/dev/null || ls /usr/libexec/kismet_capture_tools/"$h" 2>/dev/null | head -1 || true)
+  [ -n "$p" ] && grant "$p" "$WIFI_CAPS"
+done
+
 say "Done. These tools now work for your normal user, no root needed."
 say "Daru itself still runs as your user; only these binaries got the capability."
