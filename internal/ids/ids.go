@@ -106,7 +106,7 @@ func (r *Reader) Run(ctx context.Context) {
 		}
 		r.setErr("", true)
 		off = r.follow(ctx, f, ino, off)
-		f.Close()
+		_ = f.Close()
 	}
 }
 

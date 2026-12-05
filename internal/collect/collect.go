@@ -73,7 +73,7 @@ func (c *Collector) Run(ctx context.Context) {
 	c.mu.Lock()
 	c.stats.Running = true
 	c.mu.Unlock()
-	go c.flushLoop(ctx)
+	go c.flushLoop(ctx) // #nosec G118 -- runs for the life of Daru; the final save must finish after shutdown
 	go c.portsLoop(ctx)
 	go c.connLoop(ctx)
 	for ctx.Err() == nil {
@@ -118,7 +118,7 @@ func (c *Collector) followJournal(ctx context.Context) error {
 	} else {
 		args = append(args, "--since", "-1h")
 	}
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- fixed collector programs (journalctl, ss) chosen by Daru
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return err

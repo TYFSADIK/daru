@@ -71,7 +71,7 @@ func (c *Center) Hardware(ctx context.Context) Hardware {
 				break
 			}
 		}
-		f.Close()
+		_ = f.Close()
 	}
 	if b, err := os.ReadFile("/proc/meminfo"); err == nil {
 		for _, l := range strings.Split(string(b), "\n") {

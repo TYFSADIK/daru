@@ -482,7 +482,7 @@ func (r *Runner) runTurn(ctx context.Context, c *Conversation, s *Settings, agen
 	}
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.Command(args[0], args[1:]...)
+	cmd := exec.Command(args[0], args[1:]...) // #nosec G204 -- the agent command is set by a person on the Agents page
 	cmd.Dir = r.work
 	ownGroup(cmd)
 	path := filepath.Join(r.home, "bin") + ":" + os.Getenv("PATH")

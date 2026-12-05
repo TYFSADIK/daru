@@ -351,7 +351,7 @@ func (s *Server) handleWorldView(w http.ResponseWriter, r *http.Request) {
 		resp, err := http.DefaultClient.Do(req)
 		out["running"] = err == nil && resp.StatusCode < 500
 		if resp != nil {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 		}
 	}
 	writeJSON(w, http.StatusOK, out)

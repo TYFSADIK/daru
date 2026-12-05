@@ -227,7 +227,7 @@ func download(ctx context.Context, src, dest, token string, logf func(string)) e
 	} else {
 		flag |= os.O_TRUNC
 	}
-	f, err := os.OpenFile(tmp, flag, 0o600)
+	f, err := os.OpenFile(tmp, flag, 0o600) // #nosec G304 -- path is Daru's own data folder or a configured file
 	if err != nil {
 		return err
 	}
@@ -238,7 +238,7 @@ func download(ctx context.Context, src, dest, token string, logf func(string)) e
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
 			if _, werr := f.Write(buf[:n]); werr != nil {
-				f.Close()
+				_ = f.Close()
 				return werr
 			}
 			done += int64(n)
@@ -251,7 +251,7 @@ func download(ctx context.Context, src, dest, token string, logf func(string)) e
 			break
 		}
 		if rerr != nil {
-			f.Close()
+			_ = f.Close()
 			return fmt.Errorf("download interrupted (it resumes if you start it again): %v", rerr)
 		}
 	}
@@ -278,7 +278,7 @@ func (c *Center) DeleteModel(ctx context.Context, id, name string) error {
 		if err != nil {
 			return fmt.Errorf("the Ollama server is not running")
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if resp.StatusCode != 200 {
 			return fmt.Errorf("the Ollama server answered %s", resp.Status)
 		}

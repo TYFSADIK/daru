@@ -136,13 +136,13 @@ var scanTools = []string{"nmap", "masscan", "rustscan", "zmap", "naabu", "nuclei
 
 func writeHelpers(dir string) error {
 	for name, body := range helpers {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700); err != nil { // #nosec G306 -- scripts must be executable; owner only
 			return err
 		}
 	}
 	for _, t := range scanTools {
 		body := fmt.Sprintf("#!/bin/sh\necho \"%s: run scans through Daru so the approved home networks are checked: daru-scan <tool> <target> [profile]. See: daru GET /api/recon/connectors\" >&2\nexit 126\n", t)
-		if err := os.WriteFile(filepath.Join(dir, t), []byte(body), 0o700); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, t), []byte(body), 0o700); err != nil { // #nosec G306 -- scripts must be executable; owner only
 			return err
 		}
 	}

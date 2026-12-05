@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -77,7 +78,7 @@ func envFile() string {
 }
 
 func readEnv(path string) (map[string]string, []string, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- path is Daru's own data folder or a configured file
 	if err != nil && !os.IsNotExist(err) {
 		return nil, nil, err
 	}
@@ -168,8 +169,11 @@ func SaveDaru(in map[string]string) error {
 		}
 	}
 	// Keep a copy of the previous file next to it, then replace atomically.
-	if old, err := os.ReadFile(path); err == nil {
-		_ = os.WriteFile(path+".previous", old, 0o600)
+	backup := filepath.Clean(path + ".previous")
+	if old, err := os.ReadFile(path); err == nil { // #nosec G304 -- path is Daru's own data folder or a configured file
+		if err := os.WriteFile(backup, old, 0o600); err != nil { // #nosec G703 -- path is Daru's own settings file or a configured file
+			return fmt.Errorf("could not keep a copy of the settings: %w", err)
+		}
 	}
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, []byte(strings.Join(out, "\n")+"\n"), 0o600); err != nil {

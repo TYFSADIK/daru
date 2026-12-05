@@ -178,7 +178,7 @@ func (s *Server) Run(ctx context.Context) {
 	}
 	ln, err := net.Listen("tcp", s.listen)
 	if err != nil {
-		pc.Close()
+		_ = pc.Close()
 		s.fail(err)
 		return
 	}
@@ -186,7 +186,7 @@ func (s *Server) Run(ctx context.Context) {
 	s.stats.Running, s.stats.Error, s.stats.Started = true, "", time.Now().UTC().Format(time.RFC3339)
 	s.mu.Unlock()
 	s.log.Info("network DNS listening", "addr", s.listen, "upstream", s.upstream)
-	go func() { <-ctx.Done(); pc.Close(); ln.Close() }()
+	go func() { <-ctx.Done(); _ = pc.Close(); _ = ln.Close() }()
 	go s.serveTCP(ctx, ln)
 	s.serveUDP(ctx, pc)
 	s.mu.Lock()
@@ -339,7 +339,7 @@ func writeTCP(w io.Writer, b []byte) error {
 		return errors.New("too long")
 	}
 	out := make([]byte, 2+len(b))
-	binary.BigEndian.PutUint16(out, uint16(len(b)))
+	binary.BigEndian.PutUint16(out, uint16(len(b))) // #nosec G115 -- length is checked above to fit in 16 bits
 	copy(out[2:], b)
 	_, err := w.Write(out)
 	return err
