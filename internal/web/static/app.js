@@ -55,7 +55,9 @@ const API = {
     try { data = await res.json(); } catch (_) {}
     if (!res.ok) {
       const msg = (data && data.error) || `HTTP ${res.status}`;
-      throw new Error(msg);
+      const err = new Error(msg);
+      err.data = data;
+      throw err;
     }
     return data;
   },

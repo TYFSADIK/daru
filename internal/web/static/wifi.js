@@ -84,7 +84,7 @@ function wfAdapterCard(a, reload) {
       if (a.carries_internet && path === "/api/wifi/monitor/start" && !confirm(a.iface + " looks like it is carrying your internet. Monitor mode will cut its connection. Continue?")) return;
       btn.disabled = true;
       try { const r = await API.post(path, { iface: a.iface }); toast(label + ": done", "info"); if (r.log) wfShowLog(label, r.log); reload(); }
-      catch (ex) { toast(ex.message, "error"); btn.disabled = false; }
+      catch (ex) { toast(ex.message, "error"); if (ex.data && ex.data.log) wfShowLog(label + " failed", ex.message + "\n\n" + ex.data.log); btn.disabled = false; }
     });
     return btn;
   };
