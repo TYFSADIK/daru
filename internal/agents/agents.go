@@ -24,7 +24,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/TYFSADIK/daru/internal/store"
@@ -466,7 +465,7 @@ func (r *Runner) runTurn(ctx context.Context, c *Conversation, s *Settings, agen
 	gateway := r.daruURL + "/ai/v1"
 	timeout := time.Duration(s.TurnTimeout) * time.Minute
 	override, _ := json.Marshal(map[string]any{"models": map[string]any{"mode": "merge", "providers": map[string]any{"daru": map[string]any{
-		"baseUrl": gateway, "apiKey": key, "api": "openai-completions",
+		"baseUrl": gateway, "apiKey": key, "api": "openai-completions", "timeoutSeconds": int(timeout.Seconds()),
 		"models": []map[string]any{{"id": as.Model, "name": as.Model, "input": []string{"text"}, "contextWindow": 131072, "maxTokens": 16384, "reasoning": Thinks(as.Model)}}}}}})
 	vars := map[string]string{"{bin}": r.Installed(s)[agent], "{prompt_file}": pf, "{model}": as.Model, "{gateway}": gateway, "{key}": key,
 		"{workspace}": r.work, "{timeout_s}": fmt.Sprint(int(timeout.Seconds())), "{openclaw_override}": string(override)}
@@ -483,9 +482,9 @@ func (r *Runner) runTurn(ctx context.Context, c *Conversation, s *Settings, agen
 	}
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.Command(args[0], args[1:]...)
+	cmd := exec.Command(args[0], args[1:]...) // #nosec G204 -- the agent command is set by a person on the Agents page
 	cmd.Dir = r.work
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownGroup(cmd)
 	path := filepath.Join(r.home, "bin") + ":" + os.Getenv("PATH")
 	home, _ := os.UserHomeDir()
 	path += ":" + filepath.Join(home, ".local", "bin") + ":" + filepath.Join(home, ".local", "opt", "node", "bin")
@@ -501,9 +500,7 @@ func (r *Runner) runTurn(ctx context.Context, c *Conversation, s *Settings, agen
 	go func() {
 		select {
 		case <-tctx.Done():
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
-			time.Sleep(3 * time.Second)
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			stopGroup(cmd)
 		case <-done:
 		}
 	}()
@@ -835,7 +832,7 @@ func toInt(v any) int {
 		return int(n)
 	case string:
 		var n int
-		fmt.Sscanf(x, "%d", &n)
+		_, _ = fmt.Sscanf(x, "%d", &n)
 		return n
 	case int64:
 		return int(x)

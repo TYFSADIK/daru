@@ -8,7 +8,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -72,7 +71,7 @@ func (c *Center) Hardware(ctx context.Context) Hardware {
 				break
 			}
 		}
-		f.Close()
+		_ = f.Close()
 	}
 	if b, err := os.ReadFile("/proc/meminfo"); err == nil {
 		for _, l := range strings.Split(string(b), "\n") {
@@ -89,10 +88,7 @@ func (c *Center) Hardware(ctx context.Context) Hardware {
 			}
 		}
 	}
-	var st syscall.Statfs_t
-	if syscall.Statfs(c.dir, &st) == nil {
-		h.DiskFreeGB = float64(st.Bavail) * float64(st.Bsize) / (1 << 30)
-	}
+	h.DiskFreeGB = diskFreeGB(c.dir)
 	h.GPUs = c.gpus(ctx)
 
 	vram := 0

@@ -30,7 +30,7 @@ func (l *AllowListener) Accept() (net.Conn, error) {
 		if l.OnRefuse != nil {
 			l.OnRefuse(host)
 		}
-		c.Close()
+		_ = c.Close()
 	}
 }
 

@@ -38,7 +38,7 @@ func (c *Center) Models(ctx context.Context, id string) ([]Model, error) {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.ollamaBase()+"/api/tags", nil)
 		resp, err := httpc.Do(req)
 		if err != nil {
-			return nil, fmt.Errorf("Ollama is not running; start it first")
+			return nil, fmt.Errorf("start Ollama first; it is not running")
 		}
 		defer resp.Body.Close()
 		var r struct {
@@ -131,7 +131,7 @@ func (c *Center) Pull(ctx context.Context, id, name, file string) (*Job, error) 
 			req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.ollamaBase()+"/api/pull", strings.NewReader(string(body)))
 			resp, err := (&http.Client{}).Do(req)
 			if err != nil {
-				return fmt.Errorf("Ollama is not running; start it first")
+				return fmt.Errorf("start Ollama first; it is not running")
 			}
 			defer resp.Body.Close()
 			sc := bufio.NewScanner(resp.Body)
@@ -227,7 +227,7 @@ func download(ctx context.Context, src, dest, token string, logf func(string)) e
 	} else {
 		flag |= os.O_TRUNC
 	}
-	f, err := os.OpenFile(tmp, flag, 0o600)
+	f, err := os.OpenFile(tmp, flag, 0o600) // #nosec G304 -- path is Daru's own data folder or a configured file
 	if err != nil {
 		return err
 	}
@@ -238,7 +238,7 @@ func download(ctx context.Context, src, dest, token string, logf func(string)) e
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
 			if _, werr := f.Write(buf[:n]); werr != nil {
-				f.Close()
+				_ = f.Close()
 				return werr
 			}
 			done += int64(n)
@@ -251,7 +251,7 @@ func download(ctx context.Context, src, dest, token string, logf func(string)) e
 			break
 		}
 		if rerr != nil {
-			f.Close()
+			_ = f.Close()
 			return fmt.Errorf("download interrupted (it resumes if you start it again): %v", rerr)
 		}
 	}
@@ -276,11 +276,11 @@ func (c *Center) DeleteModel(ctx context.Context, id, name string) error {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodDelete, c.ollamaBase()+"/api/delete", strings.NewReader(string(body)))
 		resp, err := httpc.Do(req)
 		if err != nil {
-			return fmt.Errorf("Ollama is not running")
+			return fmt.Errorf("the Ollama server is not running")
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if resp.StatusCode != 200 {
-			return fmt.Errorf("Ollama answered %s", resp.Status)
+			return fmt.Errorf("the Ollama server answered %s", resp.Status)
 		}
 		return nil
 	case "llamacpp":
@@ -317,7 +317,7 @@ func (c *Center) RepoFiles(ctx context.Context, repo string) ([]Model, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("Hugging Face answered %s for %s", resp.Status, repo)
+		return nil, fmt.Errorf("the Hugging Face site answered %s for %s", resp.Status, repo)
 	}
 	var files []struct {
 		Type string `json:"type"`

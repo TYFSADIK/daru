@@ -21,7 +21,7 @@ const sealPrefix = "enc:v1:"
 
 // OpenBox loads the key file, creating it on first use.
 func OpenBox(path string) (*Box, error) {
-	key, err := os.ReadFile(path)
+	key, err := os.ReadFile(path) // #nosec G304 -- path is Daru's own data folder or a configured file
 	if errors.Is(err, os.ErrNotExist) {
 		key = make([]byte, 32)
 		if _, err := rand.Read(key); err != nil {

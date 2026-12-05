@@ -146,22 +146,22 @@ func (d *DB) download(ctx context.Context, url string) error {
 		return err
 	}
 	tmp := d.path + ".tmp"
-	f, err := os.Create(tmp)
+	f, err := os.Create(tmp) // #nosec G304 -- path is Daru's own data folder or a configured file
 	if err != nil {
 		return err
 	}
 	if _, err := io.Copy(f, io.LimitReader(zr, 1<<30)); err != nil {
-		f.Close()
-		os.Remove(tmp)
+		_ = f.Close()
+		_ = os.Remove(tmp)
 		return err
 	}
-	f.Close()
+	_ = f.Close()
 	r, err := maxminddb.Open(tmp)
 	if err != nil {
-		os.Remove(tmp)
+		_ = os.Remove(tmp)
 		return fmt.Errorf("downloaded database is not valid: %w", err)
 	}
-	r.Close()
+	_ = r.Close()
 	if err := os.Rename(tmp, d.path); err != nil {
 		return err
 	}
@@ -174,7 +174,7 @@ func (d *DB) download(ctx context.Context, url string) error {
 	d.r = nr
 	d.mu.Unlock()
 	if old != nil {
-		old.Close()
+		_ = old.Close()
 	}
 	return nil
 }

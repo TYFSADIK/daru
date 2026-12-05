@@ -178,7 +178,7 @@ func New(log *slog.Logger, daruHome string) (*Center, error) {
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(filepath.Join(c.dir, filepath.Base(p)), b, 0o700)
+		return os.WriteFile(filepath.Join(c.dir, filepath.Base(p)), b, 0o700) // #nosec G306 -- scripts must be executable; owner only
 	})
 	return c, err
 }
@@ -188,7 +188,7 @@ var reUnit = regexp.MustCompile(`^daru-[a-z0-9-]+\.service$`)
 func (c *Center) run(ctx context.Context, timeout time.Duration, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- fixed programs (systemctl, journalctl, bash with Daru's own scripts)
 	cmd.Env = c.env()
 	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
@@ -505,7 +505,7 @@ func (c *Center) SaveSettings(ctx context.Context, id string, in map[string]stri
 			lines = append(lines, k+"="+cur[k])
 		}
 	}
-	if err := os.WriteFile(c.envPath(comp), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(c.envPath(comp), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil { // #nosec G703 -- path is Daru's own settings file or a configured file
 		return false, err
 	}
 	if comp.Unit != "" {
@@ -597,7 +597,7 @@ func (c *Center) startJob(comp, action string, fn func(ctx context.Context, j *J
 		sort.Slice(old, func(a, b int) bool { return old[a].Started < old[b].Started })
 		for i := 0; i < len(old) && len(c.jobs) > 40; i++ {
 			delete(c.jobs, old[i].ID)
-			os.Remove(old[i].logPath)
+			_ = os.Remove(old[i].logPath)
 		}
 	}
 	c.mu.Unlock()
@@ -656,7 +656,7 @@ var rePct = regexp.MustCompile(`([0-9]{1,3}(?:\.[0-9])?)%`)
 // stream runs a command for a job, writing its output to the job log and
 // reading percentages for the progress bar.
 func (c *Center) stream(ctx context.Context, logf func(string), name string, args ...string) error {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- fixed programs (systemctl, journalctl, bash with Daru's own scripts)
 	cmd.Env = c.env()
 	pr, pw, err := os.Pipe()
 	if err != nil {
@@ -664,11 +664,11 @@ func (c *Center) stream(ctx context.Context, logf func(string), name string, arg
 	}
 	cmd.Stdout, cmd.Stderr = pw, pw
 	if err := cmd.Start(); err != nil {
-		pw.Close()
-		pr.Close()
+		_ = pw.Close()
+		_ = pr.Close()
 		return err
 	}
-	pw.Close()
+	_ = pw.Close()
 	sc := bufio.NewScanner(pr)
 	sc.Buffer(make([]byte, 64*1024), 1<<20)
 	sc.Split(scanLinesOrCR)
@@ -677,7 +677,7 @@ func (c *Center) stream(ctx context.Context, logf func(string), name string, arg
 			logf(t)
 		}
 	}
-	pr.Close()
+	_ = pr.Close()
 	if err := cmd.Wait(); err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("cancelled")
@@ -704,8 +704,7 @@ func progressFrom(s string) (float64, bool) {
 		return 0, false
 	}
 	var f float64
-	fmt.Sscanf(m[len(m)-1][1], "%g", &f)
-	if f < 0 || f > 100 {
+	if _, err := fmt.Sscanf(m[len(m)-1][1], "%g", &f); err != nil || f < 0 || f > 100 {
 		return 0, false
 	}
 	return f / 100, true

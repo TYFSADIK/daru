@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/TYFSADIK/daru/internal/auth"
@@ -253,13 +254,8 @@ func toInt64(v any) int64 {
 		return int64(x)
 	case int64:
 		return x
-	case string:
-		var n int64
-		fmt.Sscan(x, &n)
-		return n
 	}
-	var n int64
-	fmt.Sscan(fmt.Sprint(v), &n)
+	n, _ := strconv.ParseInt(strings.TrimSpace(fmt.Sprint(v)), 10, 64)
 	return n
 }
 
@@ -390,7 +386,7 @@ func (s *Server) handleTrafficRecent(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleTrafficStatus(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"ids": os.Getenv("DARU_IDS") != "0"}
-	if _, err := os.Stat(firstNonEmpty(os.Getenv("DARU_IDS_EVE"), "/var/log/suricata/eve.json")); err != nil {
+	if _, err := os.Stat(firstNonEmpty(os.Getenv("DARU_IDS_EVE"), "/var/log/suricata/eve.json")); err != nil { // #nosec G703 -- path is Daru's own settings file or a configured file
 		out["ids"] = false
 	}
 	listen := os.Getenv("DARU_DNS_LISTEN")
@@ -418,7 +414,7 @@ func (s *Server) handleTrafficStatus(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			zone := ""
-			if b, err := exec.CommandContext(r.Context(), "firewall-cmd", "--get-zone-of-interface="+i.Name).Output(); err == nil {
+			if b, err := exec.CommandContext(r.Context(), "firewall-cmd", "--get-zone-of-interface="+i.Name).Output(); err == nil { // #nosec G204 -- fixed program; the interface name comes from the system
 				zone = strings.TrimSpace(string(b))
 			}
 			lan = append(lan, map[string]string{"iface": i.Name, "ip": p.Addr().String(), "zone": zone})

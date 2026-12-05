@@ -45,7 +45,7 @@ func (s *Server) handleIntelUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Minute)
 		defer cancel()
 		s.Intel.Update(ctx)
 	}()

@@ -102,7 +102,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
 	defer cancel()
-	up, err := http.NewRequestWithContext(ctx, http.MethodPost, prov.BaseURL+path, bytes.NewReader(out))
+	up, err := http.NewRequestWithContext(ctx, http.MethodPost, prov.BaseURL+path, bytes.NewReader(out)) // #nosec G704 -- the gateway forwards to the provider URL a person configured
 	if err != nil {
 		apiErr(w, http.StatusBadGateway, err.Error())
 		return
@@ -124,7 +124,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	start := time.Now()
 	rec := &record{agent: agent, provider: prov.ID, model: model, stream: stream, prompt: lastUserText(req["messages"], req["input"])}
-	resp, err := upstream.Do(up)
+	resp, err := upstream.Do(up) // #nosec G704 -- the gateway forwards to the provider URL a person configured
 	if err != nil {
 		rec.status = 502
 		rec.err = err.Error()
