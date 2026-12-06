@@ -399,6 +399,30 @@ function buildNav() {
 
 window.addEventListener("hashchange", route);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSidebar(); });
+
+// Keep every ⓘ tooltip on screen: it is centred under its icon, which pushes
+// it past the edge for icons near the side of the page (page titles, the
+// first card in a row). Measure it when it opens and slide it back inside.
+function placeTip(e) {
+  const tip = e.target && e.target.closest && e.target.closest(".ov-tip");
+  if (!tip) return;
+  const body = tip.querySelector(".ov-tip-body");
+  if (!body) return;
+  body.style.translate = "0px 0px";
+  const r = body.getBoundingClientRect();
+  const view = document.getElementById("view");
+  const v = view ? view.getBoundingClientRect() : { left: 0, right: window.innerWidth };
+  const left = Math.max(0, v.left) + 8, right = Math.min(window.innerWidth, v.right) - 8;
+  let dx = 0;
+  if (r.left < left) dx = left - r.left;
+  else if (r.right > right) dx = right - r.right;
+  // translate (not margin) also moves tooltips anchored on the right.
+  body.style.translate = Math.round(dx) + "px 0px";
+}
+// The tooltip only takes up space once it is open, so measure it on the next frame.
+const placeTipSoon = (e) => { placeTip(e); requestAnimationFrame(() => placeTip(e)); };
+document.addEventListener("pointerover", placeTipSoon);
+document.addEventListener("focusin", placeTipSoon);
 function route() {
   closeSidebar();
   if (typeof uiEnter === "function") uiEnter(document.getElementById("view"));
@@ -916,7 +940,7 @@ const PAGE_HELP = {
   "Dashboard": "A saved page of charts. Each panel re-runs its search when you open it.",
   "Alerts": "Searches that run by themselves on a schedule. When one finds something it opens an incident, so you do not have to watch the screen.",
   "Incidents": "Incidents: things a rule flagged for a person to check. Open one to see what happened, add notes, assign it to someone, and close it when handled.",
-  "Network": "Every device on your networks, scored 0 to 100 for how much attention it needs (risky open services, scan findings, network-monitor alerts, new or unidentified). See it as a map, an address grid, a port map and charts by type and operating system; click any chart, tile or line to filter the device list, and click a device for everything known about it.",
+  "Network": "Every device on your networks, with a 0–100 score for how much attention it needs. Click any tile, chart or finding to filter the list; click a device for everything known about it.",
   "Live Monitor": "Watch your network right now: interfaces, Wi-Fi, and live packets. Use it to see who is talking to whom at this moment.",
   "Recon & scanning": "Check your own devices and websites for weaknesses. Pick a ready-made task below (easiest), or choose a specific tool. Only scan things you own or have written permission to test.",
   "Administration": "Settings for the whole system: users and roles, log folders (indexes), ingest tokens for log senders, and the audit log.",
@@ -1557,7 +1581,7 @@ async function renderReport(view) {
   body.appendChild(changes.length ? ovTable(["When", "Change", "Device", "Detail"], changes.slice(0, 25).map((c) => ({ cells: [timeAgo(c.created_at), (CHANGE_TEXT[c.rule_name] || [c.rule_name])[0], c.entity, c.detail] })))
     : el("p", {}, "Nothing changed on the network in this period."));
   body.appendChild(el("h2", {}, "Device inventory"));
-  body.appendChild(ovTable(["Address", "Name", "Maker", "Type / OS", "Open ports", "Status", "Trusted"], assets.slice(0, 200).map((a) => ({ cells: [a.ip, a.label || a.hostname || "-", cleanVendor(a.vendor) || "-", a.os || "-", a.open_ports || "-", a.status, a.trusted ? "yes" : "no"] }))));
+  body.appendChild(ovTable(["Address", "Name", "Maker", "Type / OS", "Open ports", "Status", "Trusted"], assets.slice(0, 200).map((a) => ({ cells: [a.ip, a.label || a.hostname || "-", cleanVendor(a.vendor) || "-", el("td", { class: "ov-wrap" }, a.os || "-"), el("td", { class: "ov-wrap" }, String(a.open_ports || "-").replace(/,/g, ", ")), a.status, a.trusted ? "yes" : "no"] }))));
 }
 
 // ===================== CONNECTIONS ON THE GLOBE =====================
