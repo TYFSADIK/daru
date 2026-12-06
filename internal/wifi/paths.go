@@ -7,7 +7,13 @@ import (
 	"path/filepath"
 )
 
-var errBadIface = errors.New("that interface name is not valid")
+var (
+	errBadIface   = errors.New("that interface name is not valid")
+	errNoCapture  = errors.New("that capture was not found")
+	errNoWordlist = errors.New("that wordlist was not found; add one on the Password recovery tab")
+	errNeedESSID  = errors.New("coWPAtty needs the network name (ESSID)")
+	errBadEngine  = errors.New("unknown cracking engine")
+)
 
 // errNotInstalled reports a missing tool, naming the catalog entry to install.
 func errNotInstalled(id string) error {
