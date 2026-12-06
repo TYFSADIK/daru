@@ -44,7 +44,10 @@ fi
 APT="nmap masscan zmap nikto whatweb wafw00f dnsutils dnsrecon dnsenum fierce amass sslscan sslyze testssl.sh tshark tcpdump fping hping3 arp-scan netdiscover theharvester wapiti smbmap enum4linux dnstwist recon-ng unicornscan nbtscan onesixtyone snmp smbclient nuclei whois wordlists seclists sqlmap gobuster dirb ncat socat net-tools traceroute mtr-tiny pipx python3-pip python3-venv python3-full"
 BREW="nmap masscan zmap nikto whatweb wafw00f amass sslscan sslyze wireshark fping hping theharvester nuclei httpx subfinder dnsx gobuster ffuf sqlmap arp-scan whois ncat socat"
 PKG="nmap masscan nikto tshark tcpdump fping sqlmap gobuster whois ncat socat net-tools"
-DNF="nmap masscan nikto whatweb tcpdump wireshark-cli fping arp-scan theHarvester sqlmap gobuster whois nmap-ncat socat"
+# Fedora does not package nikto, sqlmap, testssl or several Python tools in
+# every release; the git and pipx fallbacks below cover the gaps. The perl,
+# ruby and build packages are what those fallbacks (and wpscan) need.
+DNF="nmap masscan zmap nikto whatweb tcpdump wireshark-cli fping hping3 arp-scan theHarvester sqlmap gobuster whois nmap-ncat socat sslscan testssl onesixtyone net-snmp-utils git pipx python3-pip perl perl-XML-Writer perl-Net-SSLeay perl-IO-Socket-SSL ruby ruby-devel gcc make zlib-devel libcurl-devel"
 PACMAN="nmap masscan nikto whatweb tcpdump wireshark-cli fping arp-scan sqlmap gobuster whois gnu-netcat socat"
 
 install_each() {
@@ -95,22 +98,29 @@ if [ -n "$PIPX" ]; then
   say "Installing Python-based scanners with pipx"
   $PIPX ensurepath >/dev/null 2>&1 || true
   for spec in \
-    "theHarvester:theHarvester" \
+    "theHarvester:theHarvester|git+https://github.com/laramies/theHarvester.git" \
     "sslyze:sslyze" \
     "wapiti:wapiti3" \
     "dnstwist:dnstwist" \
     "smbmap:smbmap" \
-    "gvm-cli:gvm-tools"
+    "gvm-cli:gvm-tools" \
+    "dnsrecon:dnsrecon|git+https://github.com/darkoperator/dnsrecon.git" \
+    "fierce:fierce" \
+    "wafw00f:wafw00f"
   do
-    name=${spec%%:*}; pkg=${spec#*:}
+    name=${spec%%:*}; pkgs=${spec#*:}
     if command -v "$name" >/dev/null 2>&1; then say "have $name"; continue; fi
-    say "pipx install $pkg"
-    # Capture output so we can show the real error and still see the exit code.
-    if out=$($PIPX install "$pkg" 2>&1); then
-      :
-    else
+    # Each entry may list a fallback after "|" (usually the project's git
+    # repository, for when the PyPI release does not build on this Python).
+    done_it=0; out=""
+    for pkg in $(printf '%s' "$pkgs" | tr '|' ' '); do
+      say "pipx install $pkg"
+      # Capture output so we can show the real error and still see the exit code.
+      if out=$($PIPX install "$pkg" 2>&1); then done_it=1; break; fi
+    done
+    if [ "$done_it" != 1 ]; then
       printf '%s\n' "$out" | tail -4
-      warn "skip $pkg (often fixed by: sudo apt-get install -y python3-venv)"
+      warn "skip $name (often fixed by: sudo apt-get install -y python3-venv)"
     fi
   done
 else
@@ -149,6 +159,31 @@ if command -v go >/dev/null 2>&1; then
     say "go install $name"
     go install "$pkg" 2>/dev/null || warn "skip $name (go install failed)"
   done
+  # trufflehog's module often fails to build with go install (replace
+  # directives); its release binary always works.
+  if [ ! -x "$GOBIN/trufflehog" ] && ! command -v trufflehog >/dev/null 2>&1; then
+    case "$(uname -m)" in x86_64|amd64) th_arch=amd64 ;; aarch64|arm64) th_arch=arm64 ;; *) th_arch="" ;; esac
+    th_os=$(uname -s | tr '[:upper:]' '[:lower:]')
+    if [ -n "$th_arch" ] && command -v python3 >/dev/null 2>&1; then
+      th_url=$(curl -fsSL -m 60 https://api.github.com/repos/trufflesecurity/trufflehog/releases/latest 2>/dev/null | python3 -I -c '
+import json, sys
+want = sys.argv[1]
+for a in json.load(sys.stdin).get("assets", []):
+    if a["name"].endswith(want):
+        print(a["browser_download_url"]); break
+' "_${th_os}_${th_arch}.tar.gz" 2>/dev/null || true)
+      if [ -n "$th_url" ]; then
+        say "Installing trufflehog from its release"
+        th_tmp=$(mktemp -d)
+        if curl -fsSL -m 300 "$th_url" -o "$th_tmp/t.tgz" && tar -xzf "$th_tmp/t.tgz" -C "$th_tmp" trufflehog; then
+          mkdir -p "$GOBIN" && install -m 0755 "$th_tmp/trufflehog" "$GOBIN/trufflehog"
+        else
+          warn "skip trufflehog (release download failed)"
+        fi
+        rm -rf "$th_tmp"
+      fi
+    fi
+  fi
   case ":$PATH:" in *":$GOBIN:"*) : ;; *) warn "Add $GOBIN to your PATH to use the Go-based tools" ;; esac
 else
   say "Go not found; skipping nuclei/httpx/subfinder/dnsx (install Go to get them)."
@@ -160,10 +195,17 @@ if ! command -v rustscan >/dev/null 2>&1 && command -v cargo >/dev/null 2>&1; th
   cargo install rustscan 2>/dev/null || warn "skip rustscan (cargo install failed)"
 fi
 
-# wpscan is a Ruby gem: install with gem when available.
+# wpscan is a Ruby gem: install with gem when available. As a normal user it
+# goes in your own gem folder with its launcher in ~/.local/bin, so it is on
+# Daru's search path; as root the launcher goes in /usr/local/bin.
 if ! command -v wpscan >/dev/null 2>&1 && command -v gem >/dev/null 2>&1; then
   say "Installing wpscan with gem"
-  gem install wpscan 2>/dev/null || warn "skip wpscan (gem install failed)"
+  if [ "$(id -u)" = 0 ]; then
+    gem install --no-document --bindir /usr/local/bin wpscan >/dev/null 2>&1 || warn "skip wpscan (gem install failed)"
+  else
+    mkdir -p "$HOME/.local/bin"
+    gem install --user-install --no-document --bindir "$HOME/.local/bin" wpscan >/dev/null 2>&1 || warn "skip wpscan (gem install failed; it needs ruby-devel, gcc and make)"
+  fi
 fi
 
 # Tools not in any package repo: install from git into their own venv and drop
@@ -185,7 +227,13 @@ git_tool() {
   if [ -f "$dir/requirements.txt" ]; then
     if python3 -m venv "$dir/.venv" 2>/dev/null; then
       "$dir/.venv/bin/pip" install -q --upgrade pip 2>/dev/null || true
-      "$dir/.venv/bin/pip" install -q -r "$dir/requirements.txt" 2>/dev/null || warn "some deps for $gname failed"
+      if ! "$dir/.venv/bin/pip" install -q -r "$dir/requirements.txt" 2>/dev/null; then
+        # Older projects pin versions with upper bounds (lxml<5, cryptography<4)
+        # that no longer build on current Python. Retry with the upper bounds
+        # removed, keeping the minimum versions.
+        sed -E 's/,? *<[=]? *[0-9][0-9a-zA-Z.*]*//g' "$dir/requirements.txt" >"$dir/.requirements-relaxed.txt"
+        "$dir/.venv/bin/pip" install -q -r "$dir/.requirements-relaxed.txt" 2>/dev/null || warn "some deps for $gname failed"
+      fi
       py="$dir/.venv/bin/python"
     else
       warn "venv for $gname failed (need python3-venv); trying system python"
@@ -207,6 +255,29 @@ command -v sfcli >/dev/null 2>&1 || \
 # enum4linux-ng (modern SMB/NetBIOS enumeration) is git-only.
 command -v enum4linux-ng >/dev/null 2>&1 || command -v enum4linux >/dev/null 2>&1 || \
   git_tool enum4linux-ng https://github.com/cddmp/enum4linux-ng.git enum4linux-ng.py enum4linux-ng
+
+# Scanners that some distributions do not package (Fedora: nikto, sqlmap,
+# testssl): run them straight from their git repositories.
+git_launch() {
+  wname="$1"; repo="$2"; runner="$3"; entry="$4"
+  if command -v "$wname" >/dev/null 2>&1; then say "have $wname"; return; fi
+  command -v git >/dev/null 2>&1 || { warn "git missing; cannot install $wname"; return; }
+  command -v "$runner" >/dev/null 2>&1 || { warn "$runner missing; cannot install $wname"; return; }
+  mkdir -p "$TOOLS_DIR" "$BIN_USER"
+  dir="$TOOLS_DIR/$wname"
+  say "Installing $wname from $repo"
+  if [ -d "$dir/.git" ]; then ( cd "$dir" && git pull --ff-only -q 2>/dev/null || true )
+  else git clone -q --depth 1 "$repo" "$dir" 2>/dev/null || { warn "clone $wname failed"; return; }
+  fi
+  cat > "$BIN_USER/$wname" <<WRAP
+#!/bin/sh
+exec $runner "$dir/$entry" "\$@"
+WRAP
+  chmod +x "$BIN_USER/$wname"
+}
+git_launch nikto https://github.com/sullo/nikto.git perl program/nikto.pl
+git_launch sqlmap https://github.com/sqlmapproject/sqlmap.git python3 sqlmap.py
+git_launch testssl https://github.com/testssl/testssl.sh.git bash testssl.sh
 
 # Offer the capability grant so raw-socket tools work without running as root.
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

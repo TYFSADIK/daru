@@ -16,11 +16,15 @@
 #
 # Usage:
 #   ./install.sh                 set up everything
+#   sudo ./install.sh --all      everything, run as root (every tool works)
+#   ./install.sh --all           scanners, Wi-Fi tools and monitor, no prompts
 #   ./install.sh --minimal       only Daru and its database
-#   ./install.sh --no-vllm       skip vLLM (a few GB)
+#   ./install.sh --with-vllm     install vLLM even without an NVIDIA GPU
+#   ./install.sh --no-vllm       skip vLLM (it is skipped anyway without a GPU)
 #   ./install.sh --no-ai         skip the agents and model servers
 #   ./install.sh --no-root       never ask for your password
 #   ./install.sh --with-tools    install the scanners without asking
+#   ./install.sh --with-wifi     install the Wi-Fi tools (Fedora) without asking
 #   ./install.sh --no-clickhouse skip the database step
 #   ./install.sh --help
 set -euo pipefail
@@ -29,8 +33,9 @@ REPO_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PREFIX_BIN="${DARU_BIN_DIR:-}"
 WITH_CLICKHOUSE=1
 WITH_TOOLS=0
+WITH_WIFI=0
 MINIMAL=0
-WITH_VLLM=1
+WITH_VLLM=auto
 WITH_AI=1
 WITH_ROOT=1
 GO_MIN_MAJOR=1
@@ -44,12 +49,15 @@ for arg in "$@"; do
   case "$arg" in
     --no-clickhouse) WITH_CLICKHOUSE=0 ;;
     --with-tools) WITH_TOOLS=1 ;;
+    --with-wifi) WITH_WIFI=1 ;;
+    --all) WITH_TOOLS=1; WITH_WIFI=1 ;;
+    --with-vllm) WITH_VLLM=1 ;;
     --minimal) MINIMAL=1 ;;
     --no-vllm) WITH_VLLM=0 ;;
     --no-ai) WITH_AI=0 ;;
     --no-root) WITH_ROOT=0 ;;
     -h|--help)
-      sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'
       exit 0 ;;
     *) die "unknown option: $arg (see --help)" ;;
   esac
@@ -174,22 +182,23 @@ install_go() {
 # reported here rather than as a silent wait loop when Daru starts.
 wait_for_clickhouse() {
   ping_cmd=""
+  local url="${CH_URL:-http://127.0.0.1:8123}"
   if command -v curl >/dev/null 2>&1; then
-    ping_cmd='curl -fsS -m 2 http://127.0.0.1:8123/ping'
+    ping_cmd="curl -fsS -m 2 $url/ping"
   elif command -v wget >/dev/null 2>&1; then
-    ping_cmd='wget -q -T 2 -O - http://127.0.0.1:8123/ping'
+    ping_cmd="wget -q -T 2 -O - $url/ping"
   fi
   [ -z "$ping_cmd" ] && return 0
   i=0
   while [ "$i" -lt 30 ]; do
     if eval "$ping_cmd" >/dev/null 2>&1; then
-      say "ClickHouse is reachable at 127.0.0.1:8123"
+      say "ClickHouse is reachable at $url"
       return 0
     fi
     i=$((i + 1))
     sleep 1
   done
-  die "ClickHouse did not become reachable at 127.0.0.1:8123. Check 'docker compose -f deploy/docker-compose.yml logs clickhouse' and that port 8123 is published."
+  die "ClickHouse did not become reachable at $url. Check 'docker compose -f deploy/docker-compose.yml logs clickhouse' and that its port is published."
 }
 
 setup_clickhouse() {
@@ -200,11 +209,38 @@ setup_clickhouse() {
   fi
   if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     say "Starting ClickHouse with Docker"
+    # The compose file needs all three passwords even to start only the
+    # database: the schema user ("daru"), the least-privilege app user
+    # ("daru_app", created by deploy/clickhouse-init on the first start) and
+    # the Daru admin (used only by the daru service, which is not started).
+    local admin_pass app_pass
+    admin_pass="${DARU_CLICKHOUSE_ADMIN_PASSWORD:-$CH_PASS}"
+    if [ "${DARU_CLICKHOUSE_USER:-}" = daru_app ]; then app_pass="$CH_PASS"; else app_pass=$(rand_secret); fi
     if ( cd "$REPO_DIR/deploy" && \
-         CLICKHOUSE_PASSWORD="$CH_PASS" docker compose up -d clickhouse ); then
+         CLICKHOUSE_PASSWORD="$admin_pass" CLICKHOUSE_APP_PASSWORD="$app_pass" DARU_ADMIN_PASSWORD="$ADMIN_PASS" \
+         docker compose up -d clickhouse ); then
       wait_for_clickhouse
     else
       die "Could not start ClickHouse via Docker; set DARU_CLICKHOUSE_URL to an existing instance"
+    fi
+    # Run Daru as the least-privilege user when the container created it, and
+    # keep the schema user for migrations only. On a data volume from an
+    # older install the app user does not exist; Daru then keeps using the
+    # schema user, which still works.
+    if [ "${DARU_CLICKHOUSE_USER:-daru}" != daru_app ]; then
+      local i=0
+      while [ "$i" -lt 20 ]; do
+        if curl -fsS -m 3 -u "daru_app:$app_pass" "$CH_URL/" --data-binary "SELECT 1" >/dev/null 2>&1; then
+          set_env DARU_CLICKHOUSE_USER daru_app
+          set_env DARU_CLICKHOUSE_PASSWORD "$app_pass"
+          set_env DARU_CLICKHOUSE_ADMIN_USER daru
+          set_env DARU_CLICKHOUSE_ADMIN_PASSWORD "$admin_pass"
+          say "Daru will use the least-privilege database user daru_app"
+          break
+        fi
+        i=$((i + 1)); sleep 1
+      done
+      [ "$i" -lt 20 ] || warn "The database's least-privilege user was not found (older data volume); Daru keeps using the schema user"
     fi
     return
   fi
@@ -224,6 +260,108 @@ setup_clickhouse() {
 }
 
 COMPONENTS="$REPO_DIR/internal/control/components"
+
+# set_env KEY VALUE: set one line of ~/.daru/daru.env, replacing it if present.
+set_env() {
+  local f="$ENV_FILE" tmp
+  tmp=$(mktemp "$f.XXXXXX")
+  grep -v "^$1=" "$f" >"$tmp" 2>/dev/null || true
+  printf '%s=%s\n' "$1" "$2" >>"$tmp"
+  chmod 600 "$tmp"
+  mv -f "$tmp" "$f"
+}
+
+IS_ROOT=0
+[ "$(id -u 2>/dev/null || echo 1)" = 0 ] && IS_ROOT=1
+
+# as_root CMD...: run a command with administrator rights (directly when the
+# installer already runs as root).
+as_root() {
+  if [ "$IS_ROOT" = 1 ]; then "$@"; else sudo "$@"; fi
+}
+
+# pkg_install PKG...: install packages with whatever package manager there is.
+pkg_install() {
+  if [ "$IS_TERMUX" = 1 ]; then pkg install -y "$@"
+  elif command -v apt-get >/dev/null 2>&1; then as_root apt-get update -qq && as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$@"
+  elif command -v dnf >/dev/null 2>&1; then as_root dnf install -y -q "$@"
+  elif command -v pacman >/dev/null 2>&1; then as_root pacman -S --noconfirm --needed "$@"
+  elif command -v zypper >/dev/null 2>&1; then as_root zypper -n install "$@"
+  elif command -v brew >/dev/null 2>&1; then brew install "$@"
+  else return 1; fi
+}
+
+# ensure_prereqs installs the few basics the installer and Daru's component
+# scripts need, so a fresh machine does not fail halfway.
+ensure_prereqs() {
+  local missing=""
+  for c in curl git openssl tar gzip python3; do
+    command -v "$c" >/dev/null 2>&1 || missing="$missing $c"
+  done
+  [ -n "$missing" ] || return 0
+  say "Installing what the installer needs:$missing"
+  if [ "$IS_ROOT" = 1 ] || [ "$IS_TERMUX" = 1 ] || command -v brew >/dev/null 2>&1 || \
+     { [ "$WITH_ROOT" = 1 ] && command -v sudo >/dev/null 2>&1; }; then
+    # shellcheck disable=SC2086
+    pkg_install $missing || true
+  fi
+  for c in $missing; do
+    command -v "$c" >/dev/null 2>&1 || die "$c is required. Install it with your package manager and run ./install.sh again."
+  done
+}
+
+# When the installer runs as root (sudo ./install.sh), Daru and its components
+# run as root's own user services. Root has no login session, so start its
+# service manager (lingering) and point systemctl --user at it. Everything
+# then lives under /root, never in the home folder of whoever ran sudo.
+setup_root_session() {
+  [ "$IS_ROOT" = 1 ] && [ "$(uname -s)" = Linux ] && command -v systemctl >/dev/null 2>&1 || return 0
+  [ "$IS_TERMUX" = 1 ] && return 0
+  export HOME=/root USER=root
+  command -v loginctl >/dev/null 2>&1 && loginctl enable-linger root 2>/dev/null || true
+  export XDG_RUNTIME_DIR=/run/user/0
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/0/bus"
+  local i=0
+  while [ "$i" -lt 15 ] && [ ! -S /run/user/0/bus ]; do sleep 1; i=$((i + 1)); done
+  systemctl --user show-environment >/dev/null 2>&1 && say "Running as root: Daru and its parts run as root's services, listening on this computer only" \
+    || warn "Could not reach root's service manager; Daru will not be set up as a service"
+}
+
+# verify_install waits for Daru to answer and says plainly whether it works.
+verify_install() {
+  has_user_systemd || return 0
+  local listen port i=0
+  listen=$(sed -n 's/^DARU_LISTEN=//p' "$ENV_FILE" | tail -1)
+  port="${listen##*:}"; port="${port:-8088}"
+  CHECK_URL="http://127.0.0.1:$port"
+  while [ "$i" -lt 60 ]; do
+    if curl -fsS -m 2 "$CHECK_URL/ready" >/dev/null 2>&1; then
+      say "Daru is up and its database answers ($CHECK_URL)"
+      VERIFIED=1
+      return 0
+    fi
+    sleep 1; i=$((i + 1))
+  done
+  VERIFIED=0
+  warn "Daru did not answer on $CHECK_URL within a minute. See what it says with:"
+  warn "  journalctl --user -u daru -n 50"
+  if command -v ss >/dev/null 2>&1 && ss -Hltnp "sport = :$port" 2>/dev/null | grep -qv daru; then
+    warn "Something else is listening on port $port. Set DARU_LISTEN=127.0.0.1:<free port> in $ENV_FILE and run: systemctl --user restart daru"
+  fi
+}
+
+# want_vllm decides whether to install vLLM: it is several GB and built for
+# NVIDIA GPUs; on a processor alone it is far slower than Ollama or llama.cpp
+# and slows the whole computer while it starts.
+want_vllm() {
+  case "$WITH_VLLM" in
+    1) return 0 ;;
+    0) return 1 ;;
+  esac
+  if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then return 0; fi
+  say "No NVIDIA GPU found: skipping vLLM (use Ollama or llama.cpp; install vLLM later from Control center or with --with-vllm)"
+  return 1
+}
 
 has_user_systemd() {
   [ "$(uname -s)" = Linux ] && command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1
@@ -285,25 +423,38 @@ UNIT
 # The parts that need administrator rights, asked for once.
 setup_root_parts() {
   [ "$WITH_ROOT" = 1 ] || return 0
-  command -v sudo >/dev/null 2>&1 || return 0
+  # The tool scripts call sudo for their package installs, also as root.
+  command -v sudo >/dev/null 2>&1 || { warn "sudo is not installed; skipping the scanners and the network monitor"; return 0; }
   if [ "$WITH_TOOLS" != 1 ]; then
     [ -t 0 ] || return 0
     printf '\nInstall the security scanners and the network monitor? They need your password once. [Y/n] '
     read -r ans || ans=n
     case "$ans" in n* | N*) return 0 ;; esac
   fi
-  sudo -v || { warn "No administrator rights; skipping. Install them later from Daru, Control center."; return 0; }
+  [ "$IS_ROOT" = 1 ] || sudo -v || { warn "No administrator rights; skipping. Install them later from Daru, Control center."; return 0; }
   RECON_ASSUME_YES=1 PATH="$(dirname "$GO"):$PATH" bash "$COMPONENTS/install-recon-tools.sh" || FAILED="$FAILED scanners"
   if [ "$(uname -s)" = Linux ] && command -v dnf >/dev/null 2>&1; then
-    sudo bash "$COMPONENTS/setup-suricata.sh" || FAILED="$FAILED network-monitor"
+    as_root env DARU_USER="$(id -un)" bash "$COMPONENTS/setup-suricata.sh" || FAILED="$FAILED network-monitor"
+    if [ "$WITH_WIFI" != 1 ] && [ -t 0 ]; then
+      printf '\nAlso install the Wi-Fi analysis tools (aircrack-ng, hcxdumptool, kismet and more)? [y/N] '
+      read -r ans || ans=n
+      case "$ans" in y* | Y*) WITH_WIFI=1 ;; esac
+    fi
+    if [ "$WITH_WIFI" = 1 ]; then
+      as_root env WIFI_ASSUME_YES=1 sh "$REPO_DIR/scripts/install-wifi-tools.sh" || FAILED="$FAILED wifi-tools"
+      # Give the new radio tools their capabilities too (not needed as root).
+      [ "$IS_ROOT" = 1 ] || sh "$COMPONENTS/grant-capabilities.sh" || true
+    fi
   else
-    warn "The network monitor setup script supports Fedora/RHEL; install Suricata yourself on this system"
+    warn "The network monitor and Wi-Fi tool scripts support Fedora/RHEL; install Suricata yourself on this system"
   fi
 }
 
 # --- run ---------------------------------------------------------------------
 main() {
   detect_platform
+  setup_root_session
+  ensure_prereqs
   say "Platform: $PLATFORM  (GOOS=$GOOS GOARCH=$GOARCH)"
 
   GO="go"
@@ -371,21 +522,32 @@ EOF
         component openclaw
         component ollama
         component llamacpp
-        if [ "$WITH_VLLM" = 1 ]; then component vllm; fi
+        if want_vllm; then component vllm; fi
       fi
     fi
     setup_root_parts
     systemctl --user restart daru.service
+    verify_install
   else
     warn "No systemd user session: start Daru yourself (below). The components need Linux with systemd."
   fi
 
-  printf '\n\033[32mDaru is installed.\033[0m\n\n'
-  printf '  Open:       http://localhost:8088\n'
+  if [ "${VERIFIED:-1}" = 0 ]; then
+    printf '\n\033[33mDaru is installed but did not start yet.\033[0m See the hints above.\n\n'
+  else
+    printf '\n\033[32mDaru is installed.\033[0m\n\n'
+  fi
+  printf '  Open:       %s\n' "${CHECK_URL:-http://localhost:8088}"
   printf '  Sign in:    %s / %s   (change it on the Account page)\n' "${DARU_ADMIN_USER:-admin}" "$ADMIN_PASS"
   printf '  Control:    everything else is in Daru, Control center: install, update,\n'
   printf '              start and stop components, download models, change settings.\n'
   has_user_systemd || printf '  Start it:   set -a; . "%s"; set +a; daru serve\n' "$ENV_FILE"
+  if [ "$IS_ROOT" = 1 ] && has_user_systemd; then
+    printf '  Manage:     sudo XDG_RUNTIME_DIR=/run/user/0 systemctl --user status daru\n'
+  elif has_user_systemd; then
+    printf '  Manage:     systemctl --user status daru   (logs: journalctl --user -u daru)\n'
+  fi
+  [ "$IS_ROOT" = 1 ] && printf '  Note:       Daru runs as root. Keep it on this computer only (DARU_LISTEN=127.0.0.1:...).\n'
   if [ -n "$FAILED" ]; then printf '\n  Not installed now (retry from Control center):%s\n' "$FAILED"; fi
   echo
 }

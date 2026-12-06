@@ -74,6 +74,22 @@ EOF
 
 # env_default NAME KEY VALUE: set a setting only if it is not set yet, so a
 # reinstall keeps what the person chose in Daru.
+# free_port START: print START, or the next port after it that nothing is
+# listening on, so a component never collides with a service already running
+# here (8080 and 8000 are popular).
+free_port() {
+  local p=$1 i=0
+  while [ "$i" -lt 50 ]; do
+    if have ss; then
+      ss -Hltn "sport = :$p" 2>/dev/null | grep -q . || { echo "$p"; return; }
+    elif ! (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then
+      echo "$p"; return
+    fi
+    p=$((p + 1)); i=$((i + 1))
+  done
+  echo "$1"
+}
+
 env_default() {
   local f="$SVC_ENV/$1.env"
   touch "$f"

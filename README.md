@@ -460,26 +460,11 @@ Two one-click actions fuse several tools into a single aggregated result:
 
 ## Install (one command)
 
-Daru runs on Linux, macOS, Raspberry Pi, Windows, and Android (Termux).
+Daru runs on Linux, macOS, Raspberry Pi, Windows, and Android (Termux). On
+Linux the installer sets up **everything**, including what it needs to run:
+you only need `git` to fetch it.
 
-```mermaid
-flowchart TD
-    S(["./install.sh"]) --> G["Go toolchain<br/>and the daru binary"]
-    G --> C{"ClickHouse<br/>already answering?"}
-    C -- yes --> U["Use it"]
-    C -- no --> D{"Docker available?"}
-    D -- yes --> DC["Run it in Docker"]
-    D -- no --> HC["Install it in your home folder"]
-    U & DC & HC --> GEO["Location database"]
-    GEO --> AI["Node, World view, Hermes, OpenClaw,<br/>Ollama, llama.cpp, vLLM"]
-    AI --> SVC["systemd user service<br/>starts at boot"]
-    SVC --> ROOT{"Root parts?<br/>asks first"}
-    ROOT -- yes --> R["Recon tools and Suricata"]
-    ROOT -- no --> DONE
-    R --> DONE(["Summary of what worked<br/>and what to retry"])
-```
-
-**Linux, macOS, Raspberry Pi, Termux:**
+### Quick start
 
 ```bash
 git clone https://github.com/TYFSADIK/daru
@@ -487,29 +472,156 @@ cd daru
 ./install.sh
 ```
 
-On Linux with systemd, that one command sets up everything, one step after
-another, with no root needed:
+When it finishes it prints the address and your login, for example:
 
-1. Go (if missing) and the Daru binary
-2. The ClickHouse database (an existing one, Docker, or a copy in your home folder)
-3. Daru as a service that starts with the computer
-4. Node.js and the God's Eye View globe
-5. The Hermes and OpenClaw AI agents
-6. The Ollama, llama.cpp and vLLM local model servers
-7. If you say yes, the parts that need your password once: the security
-   scanners and the Suricata network monitor
+```text
+==> Daru is up and its database answers (http://127.0.0.1:8088)
 
-A step that fails does not stop the rest; the summary lists it and you can
-retry from Daru. Options:
+Daru is installed.
+
+  Open:       http://127.0.0.1:8088
+  Sign in:    admin / 3f9c...   (change it on the Account page)
+```
+
+Open that address, sign in, and change the password on the **Account** page.
+
+### Pick how to install
+
+| You want | Run | What you get |
+| --- | --- | --- |
+| **The usual install** | `./install.sh` | Daru, its database, the AI parts. Asks once for your password for the scanners and network monitor. |
+| **Everything, no questions** | `./install.sh --all` | The same, plus every scanner, the Suricata monitor and the Wi-Fi tools, without prompts. Tools get only the network rights they need; Daru runs as you. |
+| **Everything as root** (every tool works with no extra setup) | `sudo ./install.sh --all` | Daru and all its parts run as root, on this computer only (`127.0.0.1`). For a private machine nobody else can reach. |
+| **Just Daru** | `./install.sh --minimal` | Daru and its database only. Add the rest later from **Control center**. |
+
+The normal install and `--all` are the safest choices: Daru runs as your user,
+and only the scanners that need raw network access get that one right.
+Choose the root install only for a box that is not shared and not reachable
+from the internet: anyone who can open a root Daru can run root commands
+through it.
+
+### What the installer does
+
+```mermaid
+flowchart TD
+    S(["./install.sh"]) --> P["Basics it needs<br/>curl, git, openssl, python3"]
+    P --> G["Go toolchain<br/>and the daru binary"]
+    G --> C{"ClickHouse<br/>already answering?"}
+    C -- yes --> U["Use it"]
+    C -- no --> D{"Docker available?"}
+    D -- yes --> DC["Run it in Docker<br/>least-privilege user"]
+    D -- no --> HC["Install it in your home folder"]
+    U & DC & HC --> SVC["Daru as a service<br/>starts at boot"]
+    SVC --> AI["Node, globe, Hermes, OpenClaw,<br/>Ollama, llama.cpp<br/>(vLLM only with an NVIDIA GPU)"]
+    AI --> ROOT{"Parts that need<br/>your password?"}
+    ROOT -- yes or --all --> R["Scanners, Suricata,<br/>Wi-Fi tools (Fedora)"]
+    ROOT -- no --> CHK
+    R --> CHK["Check Daru answers"]
+    CHK --> DONE(["Login and a summary<br/>of anything to retry"])
+```
+
+Each step is independent: if one fails the rest still run, and the summary at
+the end lists what to retry (every part can also be installed later from
+**Settings, Control center**).
+
+1. **Basics.** Installs anything missing that the installer needs (`curl`,
+   `git`, `openssl`, `tar`, `gzip`, `python3`) with your package manager.
+2. **Go and Daru.** Downloads Go 1.27.4 if you do not have it, checks it
+   against the official SHA-256, and builds the `daru` binary.
+3. **Passwords.** Generates the admin and database passwords into
+   `~/.daru/daru.env` (readable by you only). Nothing is a default password.
+4. **Database (ClickHouse).** Uses one that already answers, otherwise runs it
+   in **Docker**, otherwise installs it in your home folder. With Docker, Daru
+   runs as a least-privilege database user that cannot delete its own audit
+   trail.
+5. **Daru as a service** that starts with the computer and keeps running when
+   you sign out.
+6. **The extras Daru drives from its Control center:** Node.js, the God's Eye
+   View globe, the Hermes and OpenClaw agents, Ollama and llama.cpp. **vLLM is
+   installed only when an NVIDIA GPU is present** (it is several GB and much
+   slower than Ollama on a processor); force it with `--with-vllm`.
+   Model servers pick a free port, so they never clash with something you
+   already run on 8080 or 8000.
+7. **Parts that need your password** (asked once, or automatic with `--all`):
+   the security scanners (59 tools; packages, Go, pipx and git fallbacks so
+   distributions that do not package a tool still get it), the **Suricata**
+   network monitor with daily rule updates, and on Fedora the **Wi-Fi
+   analysis tools**.
+8. **A final check** that Daru answers and reaches its database. If it does
+   not, the installer says why and what to run.
+
+### All options
 
 | Option | What it does |
 | --- | --- |
+| `--all` | Scanners, network monitor and Wi-Fi tools, without asking |
 | `--minimal` | Only Daru and its database |
-| `--no-ai` | Skip the agents and model servers |
-| `--no-vllm` | Skip vLLM (a few GB) |
-| `--no-root` | Never ask for your password |
 | `--with-tools` | Install the scanners without asking |
-| `--no-clickhouse` | Skip the database step |
+| `--with-wifi` | Install the Wi-Fi tools without asking (Fedora) |
+| `--with-vllm` | Install vLLM even without an NVIDIA GPU |
+| `--no-vllm` | Never install vLLM |
+| `--no-ai` | Skip the agents and model servers |
+| `--no-root` | Never ask for your password |
+| `--no-clickhouse` | Skip the database step (bring your own: set `DARU_CLICKHOUSE_URL`) |
+
+Run the installer again at any time: it keeps your passwords and settings and
+only adds or repairs what is missing.
+
+### Requirements
+
+| | Minimum | Comfortable |
+| --- | --- | --- |
+| Memory | 4 GB | 8 GB+ (16 GB+ to run local AI models) |
+| Disk | 5 GB | 20 GB+ (scanners, models, logs) |
+| System | 64-bit Linux with systemd (Fedora, Ubuntu, Debian, Arch, Raspberry Pi OS) | Docker installed (`docker info` works as you) |
+
+The installer works without Docker, but with Docker the database is set up
+with separate least-privilege users. If `docker info` says *permission
+denied*, add yourself to the `docker` group (`sudo usermod -aG docker $USER`,
+then sign out and back in) and run the installer again.
+
+### After installing
+
+| To | Run |
+| --- | --- |
+| See if Daru is running | `systemctl --user status daru` |
+| Read its log | `journalctl --user -u daru -n 50` |
+| Restart it | `systemctl --user restart daru` |
+| Change settings | **Settings, Control center, Daru settings**, or edit `~/.daru/daru.env` and restart |
+| Update | `git pull && ./install.sh` |
+
+For a root install, put `sudo XDG_RUNTIME_DIR=/run/user/0` in front of the
+`systemctl` and `journalctl` commands; its files are in `/root/.daru`.
+
+### If something goes wrong
+
+| What you see | Fix |
+| --- | --- |
+| *Daru did not answer on http://127.0.0.1:8088* | Another program uses the port. Set `DARU_LISTEN=127.0.0.1:8089` in `~/.daru/daru.env`, then `systemctl --user restart daru`. |
+| *too many failed logins, try again later* | Sign-in is locked for 15 minutes after repeated wrong passwords from the same address. Wait, then sign in with the right password. |
+| The network monitor shows no events | Run `sudo bash scripts/setup-suricata.sh` again; it repairs log permissions and restarts the monitor. |
+| A scanner shows as unavailable in Recon | Run `./scripts/install-recon-tools.sh` again, or **Admin, System, Update all security tools**. As a normal user, also run `sh scripts/grant-capabilities.sh`. |
+| Wi-Fi monitor mode is refused | Daru never switches the adapter that carries your internet. Plug in a second USB Wi-Fi adapter that supports monitor mode. |
+| The AI agents are very slow | Local models on a processor are slow. Add a cloud model under **AI models**, or use a computer with a GPU. |
+| The installer stopped early | Read the last `[x]` line, fix what it names, and run `./install.sh` again; finished steps are kept. |
+
+### Windows (PowerShell)
+
+```powershell
+git clone https://github.com/TYFSADIK/daru
+cd daru
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+On Windows and other systems without systemd the installer builds Daru
+(installing Go if needed), starts ClickHouse with Docker if it is available,
+generates the passwords into `~/.daru/daru.env`, and prints your login. Start
+Daru yourself:
+
+```bash
+set -a; . ~/.daru/daru.env; set +a
+daru serve
+```
 
 ### Control center
 
@@ -526,27 +638,6 @@ Control center**:
 - **Daru settings:** every Daru option (features, phone access, scans,
   syslog, sign-in, database) with a restart button. The previous file is
   kept as `daru.env.previous`.
-
-**Windows (PowerShell):**
-
-```powershell
-git clone https://github.com/TYFSADIK/daru
-cd daru
-powershell -ExecutionPolicy Bypass -File install.ps1
-```
-
-On other systems the installer builds Daru (installing a Go toolchain if you
-do not have one), starts ClickHouse with Docker if it is available, generates
-admin and database passwords into `~/.daru/daru.env`, and prints your login.
-Without systemd, start Daru yourself:
-
-```bash
-set -a; . ~/.daru/daru.env; set +a
-daru serve
-```
-
-Open http://localhost:8088 and sign in as the `admin` user printed by the
-installer.
 
 ### Platform notes
 
@@ -731,7 +822,15 @@ work for your normal user while Daru itself keeps running unprivileged. The
 #### Local root mode
 
 On a private box that no one else can reach, you may prefer to just run
-everything as root so every tool works with no per-tool setup:
+everything as root so every tool works with no per-tool setup. The simplest
+way is to install that way from the start, which also sets Daru up as a root
+service bound to this computer only:
+
+```bash
+sudo ./install.sh --all
+```
+
+To run an existing install as root by hand instead:
 
 ```bash
 sh scripts/serve-root.sh
@@ -779,12 +878,18 @@ It groups 24 tools into shelves you drive from cards: the **Aircrack-ng** suite
 **Hashcat**/**John**/**coWPAtty**/**Crunch** for password recovery, and the
 **Wifite2**, **Airgeddon**, **Fern** and **Bettercap** frameworks.
 
-Install them in one step (Fedora), or use the **Show install command** button on
-the Tools tab, which lists exactly what is still missing:
+They are installed with everything else by `./install.sh --all` (or
+`./install.sh --with-wifi`). To add them to an existing install (Fedora), or
+to see exactly what is still missing, use the **Show install command** button
+on the Tools tab, or run:
 
 ```bash
 sudo sh scripts/install-wifi-tools.sh
+sh scripts/grant-capabilities.sh   # not needed when Daru runs as root
 ```
+
+Monitor mode needs a **second** Wi-Fi adapter: Daru never switches the one
+that carries your internet.
 
 Most come from the Fedora repositories; a few (hcxdumptool, bettercap, mdk4,
 bully, crunch, hostapd-wpe, wifite, airgeddon) come from the

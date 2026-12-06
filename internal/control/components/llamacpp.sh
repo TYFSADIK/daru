@@ -26,7 +26,7 @@ install)
   echo "$variant" >"$DIR/.variant"
   for b in llama-server llama-cli; do [ -x "$DIR/$b" ] && ln -sf "$DIR/$b" "$BIN/$b"; done
   env_default llamacpp LLAMA_ARG_HOST 127.0.0.1
-  env_default llamacpp LLAMA_ARG_PORT 8080
+  env_default llamacpp LLAMA_ARG_PORT "$(free_port 8080)"
   env_default llamacpp LLAMA_ARG_CTX_SIZE 16384
   env_default llamacpp LLAMA_ARG_N_GPU_LAYERS 99
   env_default llamacpp LLAMA_ARG_JINJA 1

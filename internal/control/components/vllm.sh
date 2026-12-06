@@ -25,7 +25,7 @@ install)
   ln -sf "$DIR/bin/vllm" "$BIN/vllm"
   env_default vllm VLLM_MODEL Qwen/Qwen3-0.6B
   env_default vllm VLLM_HOST 127.0.0.1
-  env_default vllm VLLM_PORT 8000
+  env_default vllm VLLM_PORT "$(free_port 8000)"
   env_default vllm VLLM_MAX_MODEL_LEN 8192
   env_default vllm VLLM_CPU_KVCACHE_SPACE 4
   env_default vllm VLLM_EXTRA_ARGS "--enable-auto-tool-choice --tool-call-parser hermes"
