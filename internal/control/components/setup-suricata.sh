@@ -15,9 +15,12 @@ if [[ $EUID -ne 0 ]]; then
   exit 1
 fi
 
-DARU_USER="${SUDO_USER:-}"
-if [[ -z "$DARU_USER" || "$DARU_USER" == "root" ]]; then
-  echo "Run this with sudo from the account that runs Daru, so it knows who may read the log." >&2
+# The account that runs Daru and must read eve.json. With sudo it is the
+# person who ran sudo; DARU_USER overrides it. When Daru itself runs as root
+# (sudo ./install.sh), root reads the log anyway and no file ACL is needed.
+DARU_USER="${DARU_USER:-${SUDO_USER:-root}}"
+if ! id "$DARU_USER" >/dev/null 2>&1; then
+  echo "No such account: $DARU_USER. Set DARU_USER to the account that runs Daru." >&2
   exit 1
 fi
 
@@ -63,6 +66,24 @@ suricata-update --no-test || suricata-update
 echo "==> Checking the configuration"
 suricata -T -c "$CONF" -i "$IFACE" >/dev/null
 
+# The test above runs as root and can leave root-owned log files behind.
+# Suricata drops to the suricata user when it starts, and then cannot open
+# them: the monitor runs but writes nothing. Hand them back.
+if id suricata >/dev/null 2>&1; then
+  mkdir -p /var/log/suricata
+  chown suricata:suricata /var/log/suricata
+  find /var/log/suricata -maxdepth 1 -type f -exec chown suricata:suricata {} + 2>/dev/null || true
+fi
+
+# On Wi-Fi the driver hands Suricata frames it cannot decode, and the
+# "Ethertype unknown" decoder rule fires hundreds of times an hour, burying
+# real alerts. Turn that one rule off for wireless cards.
+if [[ -d "/sys/class/net/$IFACE/wireless" ]]; then
+  touch /etc/suricata/disable.conf
+  grep -qx '2200121' /etc/suricata/disable.conf || echo '2200121' >>/etc/suricata/disable.conf
+  suricata-update --no-test -q || true
+fi
+
 echo "==> Daily rule updates"
 cat >/etc/systemd/system/suricata-update.service <<'EOF'
 [Unit]
@@ -90,17 +111,21 @@ EOF
 
 echo "==> Starting the monitor"
 systemctl daemon-reload
-systemctl enable --now suricata.service
+systemctl enable suricata.service
+# Restart (not just start) so a re-run picks up a changed card or rule set.
+systemctl restart suricata.service
 systemctl enable --now suricata-update.timer
 
-echo "==> Letting $DARU_USER read the monitor's log"
 LOGDIR=/var/log/suricata
 mkdir -p "$LOGDIR"
 for _ in $(seq 1 20); do [[ -f "$LOGDIR/eve.json" ]] && break; sleep 1; done
-command -v setfacl >/dev/null || dnf install -y acl
-setfacl -m "u:$DARU_USER:rx" "$LOGDIR"
-setfacl -d -m "u:$DARU_USER:r" "$LOGDIR"
-[[ -f "$LOGDIR/eve.json" ]] && setfacl -m "u:$DARU_USER:r" "$LOGDIR/eve.json"
+if [[ "$DARU_USER" != "root" ]]; then
+  echo "==> Letting $DARU_USER read the monitor's log"
+  command -v setfacl >/dev/null || dnf install -y acl
+  setfacl -m "u:$DARU_USER:rx" "$LOGDIR"
+  setfacl -d -m "u:$DARU_USER:r" "$LOGDIR"
+  [[ -f "$LOGDIR/eve.json" ]] && setfacl -m "u:$DARU_USER:r" "$LOGDIR/eve.json"
+fi
 # Rotation recreates eve.json; the default ACL above covers new files, and
 # this keeps it readable even if a rotation tool resets permissions.
 cat >/etc/logrotate.d/suricata-daru <<EOF
