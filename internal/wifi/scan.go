@@ -121,6 +121,11 @@ func parseAirodumpCSV(s string) ScanResult {
 			if len(f) < 14 || !isMAC(f[0]) {
 				continue
 			}
+			// airodump emits a placeholder row (channel -1) for an AP it has
+			// not resolved yet; skip it so the table stays clean.
+			if atoi(f[3]) < 1 {
+				continue
+			}
 			ap := AP{
 				BSSID:     f[0],
 				FirstSeen: f[1],

@@ -2,6 +2,7 @@ package wifi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -145,6 +146,11 @@ func (m *Manager) Convert(ctx context.Context, name string) (string, error) {
 	res, err := runShort(ctx, bin, "-o", out, in)
 	if err != nil {
 		return res, err
+	}
+	// hcxpcapngtool only writes the output file when it actually extracts a
+	// usable PMKID or handshake, so check rather than claim success.
+	if info, statErr := os.Stat(out); statErr != nil || info.Size() == 0 {
+		return res, errors.New("no usable handshake or PMKID in that capture, so nothing was written; capture again while a device reconnects (a deauth forces this on a network you own)")
 	}
 	return "Wrote " + filepath.Base(out) + "\n" + res, nil
 }

@@ -72,11 +72,11 @@ var (
 func (m *Manager) StartCrack(ctx context.Context, engine, capture, wordlist, essid, bssid string) (*Job, error) {
 	capPath, ok := CapturePath(capture)
 	if !ok {
-		return nil, errBadIface
+		return nil, errNoCapture
 	}
 	wl, ok := resolveWordlist(wordlist)
 	if !ok {
-		return nil, errBadIface
+		return nil, errNoWordlist
 	}
 	var bin string
 	var args []string
@@ -94,14 +94,14 @@ func (m *Manager) StartCrack(ctx context.Context, engine, capture, wordlist, ess
 	case "cowpatty":
 		bin = resolve("cowpatty")
 		if essid == "" {
-			return nil, errBadIface
+			return nil, errNeedESSID
 		}
 		args = []string{"-r", capPath, "-f", wl, "-s", essid}
 	case "john":
 		bin = resolve("john")
 		args = []string{"--wordlist=" + wl, "--format=wpapsk", capPath}
 	default:
-		return nil, errBadIface
+		return nil, errBadEngine
 	}
 	if bin == "" {
 		return nil, errNotInstalled(engine)
