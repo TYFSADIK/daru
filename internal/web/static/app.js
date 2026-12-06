@@ -916,7 +916,7 @@ const PAGE_HELP = {
   "Dashboard": "A saved page of charts. Each panel re-runs its search when you open it.",
   "Alerts": "Searches that run by themselves on a schedule. When one finds something it opens an incident, so you do not have to watch the screen.",
   "Incidents": "Incidents: things a rule flagged for a person to check. Open one to see what happened, add notes, assign it to someone, and close it when handled.",
-  "Network": "Every device Daru has found on your network, drawn as a map and listed in a table. New devices are marked NEW; click any device for everything known about it.",
+  "Network": "Every device on your networks, scored 0 to 100 for how much attention it needs (risky open services, scan findings, network-monitor alerts, new or unidentified). See it as a map, an address grid, a port map and charts by type and operating system; click any chart, tile or line to filter the device list, and click a device for everything known about it.",
   "Live Monitor": "Watch your network right now: interfaces, Wi-Fi, and live packets. Use it to see who is talking to whom at this moment.",
   "Recon & scanning": "Check your own devices and websites for weaknesses. Pick a ready-made task below (easiest), or choose a specific tool. Only scan things you own or have written permission to test.",
   "Administration": "Settings for the whole system: users and roles, log folders (indexes), ingest tokens for log senders, and the audit log.",
@@ -2794,125 +2794,7 @@ function statCard(n, label) {
 }
 
 // ===================== NETWORK (devices) =====================
-async function renderNetwork(view) {
-  const canScan = roleAtLeast(ME.role, "power");
-  const actions = [];
-  if (canScan) {
-    actions.push(el("button", { class: "btn-primary", onclick: discover }, "Discover my network"));
-    actions.push(el("button", { class: "btn-ghost", onclick: deepScan }, "Deep scan"));
-  }
-  actions.push(el("button", { class: "btn-ghost", onclick: () => exportInventoryCSV() }, "Export inventory"));
-  actions.push(el("button", { class: "btn-ghost", onclick: () => renderNetwork(view) }, "Refresh"));
-  view.appendChild(pageHead("Network", "Live devices discovered on your networks", actions));
-
-  function exportInventoryCSV() {
-    const rows = [["ip", "hostname", "mac", "vendor", "type_os", "open_ports", "status", "source", "first_seen", "last_seen"]];
-    for (const a of lastAssets) rows.push([a.ip, a.hostname, a.mac, a.vendor, a.os, a.open_ports, a.status, a.source, a.first_seen, a.last_seen]);
-    const esc = (v) => { const s = String(v == null ? "" : v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-    downloadFile("daru-inventory.csv", rows.map((r) => r.map(esc).join(",")).join("\n"), "text/csv");
-    toast("Inventory CSV downloaded");
-  }
-
-  const netLine = el("div", { class: "page-sub", style: "margin-bottom:12px" }, "Detecting local networks...");
-  view.appendChild(netLine);
-  const mapCard = el("div", { class: "card ov-card", style: "margin-bottom:16px" },
-    el("div", { class: "ov-card-h" }, el("h3", {}, "Network map", ovHelp("Your network")[0]), el("span", { class: "meta" }, "Hover a device for details, click to open it")));
-  const mapHolder = el("div", {}, el("div", { class: "spinner" }, "Drawing your network..."));
-  mapCard.appendChild(mapHolder);
-  view.appendChild(mapCard);
-  const chgSlot = el("div", { style: "margin-bottom:16px" });
-  view.appendChild(chgSlot);
-  changesCard(7).then((c) => chgSlot.appendChild(c));
-  let mapSig = "";
-  const refreshMap = () => loadNetMap({}).then((m) => {
-    if (m.sig === mapSig) return;
-    mapSig = m.sig; mapHolder.innerHTML = ""; mapHolder.appendChild(m.map);
-  }).catch(() => {});
-  const stats = el("div", { class: "stat-row" });
-  view.appendChild(stats);
-  const filterIn = el("input", { placeholder: "filter devices (IP, hostname, MAC, vendor, OS)…", style: "margin-bottom:10px;width:100%;max-width:420px", "aria-label": "Filter devices" });
-  view.appendChild(filterIn);
-  const wrap = el("div", {}, el("div", { class: "spinner" }, "Loading devices..."));
-  view.appendChild(wrap);
-  let lastAssets = [];
-  filterIn.addEventListener("input", () => render(lastAssets));
-
-  try {
-    const n = await API.get("/api/recon/networks");
-    netLine.textContent = (n.networks && n.networks.length) ? "Local networks: " + n.networks.join(", ") : "No local network detected";
-  } catch (_) { netLine.textContent = ""; }
-
-  function render(assets) {
-    stats.innerHTML = "";
-    stats.appendChild(statCard(assets.length, "Devices"));
-    stats.appendChild(statCard(new Set(assets.map((a) => a.vendor).filter(Boolean)).size, "Vendors"));
-    stats.appendChild(statCard(assets.filter((a) => a.status === "up").length, "Online"));
-    stats.appendChild(statCard(assets.filter((a) => a.os).length, "Typed/OS"));
-    const nowMs = Date.now();
-    stats.appendChild(statCard(assets.filter((a) => { const t = Date.parse((a.first_seen || "").replace(" ", "T") + "Z"); return t && (nowMs - t) < 3600 * 1000; }).length, "New (1h)"));
-    wrap.innerHTML = "";
-    if (!assets.length) {
-      wrap.appendChild(el("div", { class: "empty" }, canScan ? "No devices yet. Click “Discover my network” to scan your LAN." : "No devices discovered yet."));
-      return;
-    }
-    const q = filterIn.value.trim().toLowerCase();
-    const shown = q ? assets.filter((a) => [a.ip, a.label, a.hostname, a.mac, a.vendor, a.os, a.open_ports].some((v) => (v || "").toLowerCase().includes(q))) : assets;
-    if (!shown.length) { wrap.appendChild(el("div", { class: "empty" }, "No devices match “" + q + "”.")); return; }
-    const now = Date.now();
-    const isNew = (a) => { const t = Date.parse((a.first_seen || "").replace(" ", "T") + "Z"); return t && (now - t) < 3600 * 1000; };
-    const isStale = (a) => { const t = Date.parse((a.last_seen || "").replace(" ", "T") + "Z"); return t && (now - t) > 24 * 3600 * 1000; };
-    const t = el("table", { class: "grid" }, el("tr", {}, ...["IP", "Name", "MAC", "Vendor", "Type / OS", "Open ports", "Source", "Last seen"].map((h) => el("th", {}, h))));
-    for (const a of shown) {
-        const ipCell = el("td", {}, el("a", { href: "#/device/" + encodeURIComponent(a.ip), style: "color:var(--accent);text-decoration:none" }, a.ip));
-        if (isNew(a)) ipCell.appendChild(el("span", { class: "badge sev-medium", style: "margin-left:6px;font-size:10px", title: "First seen in the last hour" }, "NEW"));
-        else if (isStale(a)) ipCell.appendChild(el("span", { class: "badge", style: "margin-left:6px;font-size:10px;background:var(--border);color:var(--muted)", title: "Not seen in over 24h" }, "stale"));
-        const row = el("tr", { style: "cursor:pointer", title: "Open device intelligence" },
-          ipCell,
-          el("td", { class: "nowrap" }, a.label ? el("b", {}, a.label) : a.hostname || "-", a.label && a.hostname ? el("small", { class: "meta" }, " " + a.hostname) : null,
-            a.trusted ? el("span", { class: "badge trusted", title: "You marked this as a device you know" }, "known") : null,
-            a.status === "down" ? el("span", { class: "badge", style: "margin-left:6px;background:var(--border);color:var(--muted)" }, "offline") : null),
-          el("td", {}, a.mac || "-"), el("td", {}, a.vendor || "-"),
-          el("td", {}, a.os || "-"), el("td", {}, a.open_ports || "-"),
-          el("td", { class: "nowrap" }, a.source), timeTd(a.last_seen));
-      row.addEventListener("click", (e) => { if (e.target.tagName !== "A") location.hash = "#/device/" + encodeURIComponent(a.ip); });
-      t.appendChild(row);
-    }
-    wrap.appendChild(t);
-  }
-
-  async function load() {
-    try {
-      const r = await API.get("/api/assets");
-      lastAssets = r.assets || [];
-      render(lastAssets);
-      refreshMap();
-    } catch (ex) { wrap.innerHTML = ""; wrap.appendChild(el("div", { class: "empty" }, ex.message)); }
-  }
-
-  // Keep the inventory live.
-  const refreshTimer = setInterval(() => { if (location.hash === "#/network") load(); else clearInterval(refreshTimer); }, 5000);
-
-  async function discover() {
-    try {
-      await API.post("/api/recon/scan", { connector: "netdiscover", target: "", profile: "arp", confirmed: true });
-      toast("Discovery started; devices will appear shortly");
-      let n = 0;
-      const timer = setInterval(() => { if (location.hash === "#/network" && n++ < 15) load(); else clearInterval(timer); }, 3000);
-    } catch (ex) { toast(ex.message, "error"); }
-  }
-
-  async function deepScan() {
-    if (!await confirmDialog("Deep scan fuses discovery + nmap OS/service detection + NetBIOS names into full device profiles for your local network. This can take a few minutes.", "Start deep scan")) return;
-    try {
-      await API.post("/api/recon/scan", { connector: "deep-scan", target: "", profile: "thorough", confirmed: true });
-      toast("Deep scan started; device profiles will fill in as it runs");
-      let n = 0;
-      const timer = setInterval(() => { if (location.hash === "#/network" && n++ < 40) load(); else clearInterval(timer); }, 4000);
-    } catch (ex) { toast(ex.message, "error"); }
-  }
-
-  load();
-}
+// renderNetwork lives in network.js.
 
 // ===================== RECON =====================
 let reconConnectors = [];
