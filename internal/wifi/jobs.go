@@ -58,7 +58,10 @@ func (m *Manager) newID(kind string) string {
 // buffer. onLine, when set, is called for each line (used to refresh parsed
 // scan state). The job runs until the command exits or Cancel is called.
 func (m *Manager) start(parent context.Context, kind, title string, j *Job, name string, args []string) (*Job, error) {
-	ctx, cancel := context.WithCancel(parent)
+	// Detach from the request context: a job outlives the HTTP request that
+	// starts it. Keep the parent's values, but drive cancellation only through
+	// our own cancel (Cancel and StopAll), not the request ending.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
 	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- argv list built from a vetted tool binary and validated arguments; no shell
 	setPgid(cmd)
 	stdout, err := cmd.StdoutPipe()
