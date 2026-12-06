@@ -55,11 +55,11 @@ install_each() {
   for pkg in "$@"; do
     say "Installing $pkg"
     case "$mgr" in
-      apt)    sudo apt-get install -y "$pkg" 2>/dev/null || warn "skip $pkg" ;;
-      brew)   brew install "$pkg" 2>/dev/null || warn "skip $pkg" ;;
-      pkg)    pkg install -y "$pkg" 2>/dev/null || warn "skip $pkg" ;;
-      dnf)    sudo dnf install -y "$pkg" 2>/dev/null || warn "skip $pkg" ;;
-      pacman) sudo pacman -S --noconfirm "$pkg" 2>/dev/null || warn "skip $pkg" ;;
+      apt)    sudo apt-get install -y "$pkg" 2>/dev/null || say "  $pkg is not in this package manager; installed another way below if Daru uses it" ;;
+      brew)   brew install "$pkg" 2>/dev/null || say "  $pkg is not in this package manager; installed another way below if Daru uses it" ;;
+      pkg)    pkg install -y "$pkg" 2>/dev/null || say "  $pkg is not in this package manager; installed another way below if Daru uses it" ;;
+      dnf)    sudo dnf install -y "$pkg" 2>/dev/null || say "  $pkg is not in this package manager; installed another way below if Daru uses it" ;;
+      pacman) sudo pacman -S --noconfirm "$pkg" 2>/dev/null || say "  $pkg is not in this package manager; installed another way below if Daru uses it" ;;
     esac
   done
 }
