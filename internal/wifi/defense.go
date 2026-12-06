@@ -247,9 +247,17 @@ func (m *Manager) hopChannels(j *Job, iface string, chans []int) {
 		if !running {
 			return
 		}
+		ch := chans[i%len(chans)]
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		_, _ = m.SetChannel(ctx, iface, chans[i%len(chans)])
+		_, err := m.SetChannel(ctx, iface, ch)
 		cancel()
+		if err == nil {
+			band := "2.4 GHz"
+			if ch > 14 {
+				band = "5 GHz"
+			}
+			j.note(fmt.Sprintf("··· now on channel %d (%s) ···", ch, band))
+		}
 	}
 }
 
