@@ -28,6 +28,7 @@ func (s *Server) registerWifi(mux *http.ServeMux) {
 	g("/jobs/{id}", s.handleWifiJob)
 	g("/captures/{name}/download", s.handleWifiDownload)
 	g("/install", s.handleWifiInstall)
+	g("/radio", s.handleWifiRadioState)
 
 	a("POST", "/monitor/start", s.handleWifiMonitorStart)
 	a("POST", "/monitor/stop", s.handleWifiMonitorStop)
@@ -48,6 +49,9 @@ func (s *Server) registerWifi(mux *http.ServeMux) {
 	a("POST", "/wps", s.handleWifiWPS)
 	a("POST", "/beacon", s.handleWifiBeacon)
 	a("POST", "/framework", s.handleWifiFramework)
+	a("POST", "/resilience", s.handleWifiResilience)
+	a("POST", "/radio", s.handleWifiRadio)
+	a("POST", "/detect", s.handleWifiDetect)
 	a("POST", "/jobs/{id}/cancel", s.handleWifiCancel)
 }
 
@@ -120,6 +124,8 @@ type wifiReq struct {
 	Name       string `json:"name"`
 	Pixie      bool   `json:"pixie"`
 	Authorized bool   `json:"authorized"`
+	Rounds     int    `json:"rounds"`
+	Block      bool   `json:"block"`
 }
 
 func (s *Server) readWifi(w http.ResponseWriter, r *http.Request) (wifiReq, bool) {
@@ -602,6 +608,79 @@ func (s *Server) handleWifiFramework(w http.ResponseWriter, r *http.Request) {
 	}
 	j, err := s.Wifi.StartFramework(r.Context(), req.ID, req.Iface)
 	s.job(w, r, "wifi.framework", j, err, "tool", req.ID)
+}
+
+// handleWifiResilience runs a short, bounded deauth burst against a network the
+// operator confirms they own, to measure how fast its clients recover.
+func (s *Server) handleWifiResilience(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	req, ok := s.readWifi(w, r)
+	if !ok {
+		return
+	}
+	if !s.gate(w, req) {
+		return
+	}
+	j, err := s.Wifi.StartResilienceTest(r.Context(), req.Iface, req.BSSID, req.Client, req.Rounds, req.Engine)
+	s.job(w, r, "wifi.resilience", j, err, "bssid", req.BSSID, "rounds", req.Rounds, "engine", req.Engine)
+}
+
+// handleWifiRadioState reports this host's Wi-Fi radios and whether each is
+// blocked (read-only; power role and up).
+func (s *Server) handleWifiRadioState(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	radios, err := s.Wifi.Radios(r.Context())
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	if radios == nil {
+		radios = []wifi.Radio{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"radios": radios})
+}
+
+// handleWifiRadio is the kill switch: it turns this host's Wi-Fi radios off or
+// on. It can only affect radios on this machine, so no authorization gate is
+// needed, but it is admin-only and audited, and it warns the caller that
+// blocking may cut their own connection if they are on Wi-Fi.
+func (s *Server) handleWifiRadio(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	req, ok := s.readWifi(w, r)
+	if !ok {
+		return
+	}
+	out, err := s.Wifi.SetRadio(r.Context(), req.Iface, req.Block)
+	s.audit(r, "wifi.radio", s.actor(r), "iface", req.Iface, "block", req.Block, "ok", err == nil)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "log": out})
+		return
+	}
+	radios, _ := s.Wifi.Radios(r.Context())
+	if radios == nil {
+		radios = []wifi.Radio{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "log": out, "radios": radios})
+}
+
+// handleWifiDetect starts the passive jamming / deauth-flood detector on a
+// monitor interface. It listens only, so no authorization gate is needed.
+func (s *Server) handleWifiDetect(w http.ResponseWriter, r *http.Request) {
+	if !s.wf(w) {
+		return
+	}
+	req, ok := s.readWifi(w, r)
+	if !ok {
+		return
+	}
+	j, err := s.Wifi.StartDeauthWatch(r.Context(), req.Iface)
+	s.job(w, r, "wifi.detect", j, err, "iface", req.Iface)
 }
 
 func (s *Server) handleWifiJobs(w http.ResponseWriter, r *http.Request) {
