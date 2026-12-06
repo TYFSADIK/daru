@@ -463,7 +463,7 @@ async function renderNetwork(view) {
   function matrixCard() {
     const m = new Map();
     for (const d of devs) for (const p of d.ports) m.set(p, (m.get(p) || 0) + 1);
-    const cols = [...m.keys()].sort((a, b) => (m.get(b) - m.get(a)) || a - b).slice(0, 14).sort((a, b) => a - b);
+    const cols = [...m.keys()].sort((a, b) => (m.get(b) - m.get(a)) || a - b).slice(0, 12).sort((a, b) => a - b);
     const rows = devs.filter((d) => d.ports.length).sort((a, b) => ipNum(a.ip) - ipNum(b.ip)).slice(0, 24);
     const c = el("div", { class: "card ov-card ov-span2" }, el("div", { class: "ov-card-h" }, el("h3", {}, "Port map"), el("span", { class: "meta" }, "which device has which port open")));
     if (!rows.length) { c.appendChild(el("div", { class: "meta ov-empty" }, "No open ports known yet. Run a Deep scan.")); return c; }
@@ -594,7 +594,7 @@ async function renderNetwork(view) {
   }
 
   function tableView(list) {
-    const cols = [["risk", "Risk"], ["name", "Device"], ["ip", "Address"], [null, "MAC / maker"], ["os", "Operating system"], ["ports", "Open ports"], ["alerts", "Alerts"], ...(ctxCache && ctxCache.dnsOK ? [["dns", "Lookups"]] : []), ["first", "First seen"], ["last", "Last seen"]];
+    const cols = [["risk", "Risk"], ["name", "Device"], ["ip", "Address / MAC"], ["os", "Operating system"], ["ports", "Open ports"], ["alerts", "Alerts"], ...(ctxCache && ctxCache.dnsOK ? [["dns", "Lookups"]] : []), ["last", "Last seen"]];
     const head = el("tr", {}, ...cols.map(([k, l]) => {
       if (!k) return el("th", {}, l);
       const th = el("th", { class: "ng-sort" + (st.sort === k ? " on" : ""), title: "Sort by " + l.toLowerCase(), onclick: () => { if (st.sort === k) st.dir = -st.dir; else { st.sort = k; st.dir = ["name", "ip", "kind", "os"].includes(k) ? 1 : -1; } drawInventory(); } }, l, st.sort === k ? (st.dir > 0 ? " ▲" : " ▼") : "");
@@ -606,14 +606,14 @@ async function renderNetwork(view) {
         el("td", {}, el("span", { class: "ng-score ng-band-" + d.band, title: `Risk ${d.risk}/100 (${d.band})` }, String(d.risk))),
         el("td", {}, el("div", { class: "ng-dev" }, el("span", { class: "ng-ic" }, lineIcon(d.kind.icon, 18)),
           el("span", {}, el("b", {}, d.name || d.kind.kind), el("small", { class: "meta" }, d.name ? d.kind.kind : ""), ...badges(d)))),
-        el("td", { class: "mono nowrap" }, el("a", { href: "#/device/" + encodeURIComponent(d.ip) }, d.ip)),
-        el("td", { class: "nowrap" }, el("span", { class: "mono" }, d.mac || "-"), d.priv ? el("span", { class: "badge ng-b-priv", title: "Private (random) MAC chosen by the device; the maker cannot be looked up" }, "private") : null,
-          cleanVendor(d.vendor) ? el("small", { class: "meta ng-block" }, cleanVendor(d.vendor)) : null),
+        el("td", { class: "nowrap" }, el("a", { class: "mono", href: "#/device/" + encodeURIComponent(d.ip) }, d.ip),
+          el("small", { class: "meta ng-block mono" }, d.mac || "no MAC", d.priv ? el("span", { class: "badge ng-b-priv", title: "Private (random) MAC chosen by the device; the maker cannot be looked up" }, "private") : null),
+          cleanVendor(d.vendor) ? el("small", { class: "meta ng-block ng-clip" }, cleanVendor(d.vendor)) : null),
         el("td", { title: d.os || "" }, el("span", {}, d.osFamily), d.os ? el("small", { class: "meta ng-block ng-clip" }, d.os) : null),
-        el("td", {}, portChips(d, 6)),
+        el("td", {}, portChips(d, 5)),
         el("td", {}, d.alerts ? el("span", { class: "badge sev-high" }, String(d.alerts)) : el("span", { class: "meta" }, "-")),
         ...(ctxCache && ctxCache.dnsOK ? [el("td", {}, d.dns ? fmtNum(d.dns.lookups || 0) : el("span", { class: "meta" }, "-"))] : []),
-        timeTd(d.first_seen), timeTd(d.last_seen));
+        timeTd(d.last_seen));
       tr.addEventListener("click", (e) => { if (e.target.tagName !== "A") location.hash = "#/device/" + encodeURIComponent(d.ip); });
       t.appendChild(tr);
     }

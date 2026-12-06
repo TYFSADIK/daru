@@ -1246,7 +1246,9 @@ a.ng-cell:hover { transform: scale(1.6); position: relative; z-index: 2; outline
 .ng-band-medium { color: var(--amber); background: color-mix(in srgb, var(--amber) 17%, transparent); }
 .ng-band-high { color: #e07b67; background: color-mix(in srgb, #e07b67 18%, transparent); }
 .ng-band-critical { color: var(--red); background: color-mix(in srgb, var(--red) 20%, transparent); }
-.ng-ports { display: inline-flex; flex-wrap: wrap; gap: 4px; min-width: 200px; max-width: 320px; }
+.ng-ports { display: inline-flex; flex-wrap: wrap; gap: 4px; min-width: 150px; max-width: 260px; }
+.ng-table td, .ng-table th { padding-left: 8px; padding-right: 8px; }
+.ng-table .ng-clip { max-width: 200px; }
 .ng-port { display: inline-flex; align-items: baseline; gap: 4px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--border); background: var(--panel-2); font-family: var(--mono); font-size: 11.5px; }
 .ng-port small { font-family: inherit; font-size: 10px; color: var(--muted); }
 .ng-port.warn { border-color: color-mix(in srgb, var(--amber) 55%, transparent); color: var(--amber); }
@@ -1270,3 +1272,29 @@ a.ng-cell:hover { transform: scale(1.6); position: relative; z-index: 2; outline
 .ng-dcard-why, .ng-dcard-f { font-size: 11.5px; }
 @media (max-width: 860px) { .ng-hero { grid-template-columns: 1fr; } .ng-addr { grid-template-columns: repeat(16, 1fr); } }
 @media print { .ng-chips, .ng-toolbar, .ng-layout { display: none; } }
+
+/* ⓘ tooltips: never hidden behind the next card, never copied with the title. */
+.ov-tip, .ov-tip-body { user-select: none; -webkit-user-select: none; }
+.page-head { position: relative; z-index: 6; }
+/* Raise the whole section holding an open tooltip above later sections
+   (sticky table headers, cards with transforms). */
+#view > *:has(.ov-tip:hover), #view > *:has(.ov-tip:focus) { position: relative; z-index: 45; }
+.ov-table td.ov-wrap { white-space: normal; min-width: 140px; max-width: 280px; }
+.card:has(.ov-tip:hover), .card:has(.ov-tip:focus), .stat:has(.ov-tip:hover), .stat:has(.ov-tip:focus),
+.ov-kpi:has(.ov-tip:hover), .ov-kpi:has(.ov-tip:focus), .ng-tile:has(.ov-tip:hover) { position: relative; z-index: 40; }
+.ov-tip-body { max-width: min(320px, calc(100vw - 32px)); }
+/* A closed tooltip takes no room at all, so tooltips near the edge never make
+   the page scroll sideways. It fades in when opened. */
+.ov-tip .ov-tip-body { display: none; }
+.ov-tip:hover .ov-tip-body, .ov-tip:focus .ov-tip-body, .ov-tip:focus-within .ov-tip-body { display: block; animation: ov-tip-in .15s ease-out both; }
+@keyframes ov-tip-in { from { opacity: 0; } to { opacity: 1; } }
+/* Plain data tables scroll inside themselves on narrow screens instead of
+   pushing the whole page sideways. */
+@media (max-width: 1100px) { #view table.grid:not(.ng-matrix) { display: block; overflow-x: auto; max-width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .ov-tip .ov-tip-body { animation: none; } }
+html[data-motion="off"] .ov-tip .ov-tip-body { animation: none; }
+/* Grid items default to min-width: auto, so one wide child (a map, a long
+   table, a toolbar) stretches its column past the screen. Let them shrink;
+   their own content scrolls or wraps instead. */
+.ov-grid > *, .search-layout > *, .cards > *, .ng-hero > *, .stat-row > * { min-width: 0; }
+@media (max-width: 520px) { .cards { grid-template-columns: 1fr; } }
