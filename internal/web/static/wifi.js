@@ -500,13 +500,14 @@ async function wfDefense(body) {
 
   // Jamming / deauth-flood detector — passive, transmits nothing.
   const detCard = el("div", { class: "card" }, el("h3", {}, "Jamming / deauth-flood detector"),
-    el("div", { class: "meta", style: "margin-bottom:10px" }, "Listens on a monitor interface for the deauthentication and disassociation frames a jammer uses to knock devices off a network. It only listens — it transmits nothing. When a flood is seen the job below shows a verdict with the likely source address."));
+    el("div", { class: "meta", style: "margin-bottom:10px" }, "Listens on a monitor interface for the deauthentication and disassociation frames a jammer uses to knock devices off a network. It only listens — it transmits nothing. By default it hops across every channel the adapter supports so it catches a flood anywhere; lock it to one channel to watch a single network. When a flood is seen the job below shows a verdict with the likely source address."));
   if (!mon) {
     detCard.appendChild(el("div", { class: "notice" }, "Put an adapter in monitor mode first on the Adapters tab to run the detector."));
   } else {
+    const dCh = el("input", { type: "number", min: "0", max: "196", value: "0", title: "0 = hop all channels", style: "width:90px" });
     const dBtn = el("button", { class: "btn-primary btn-sm" }, "Start detector on " + mon);
-    dBtn.addEventListener("click", async () => { try { const r = await API.post("/api/wifi/detect", { iface: mon }); toast("Detector listening", "info"); if (r.job) wfOpenJob(r.job); } catch (ex) { toast(ex.message, "error"); } });
-    detCard.appendChild(dBtn);
+    dBtn.addEventListener("click", async () => { try { const r = await API.post("/api/wifi/detect", { iface: mon, channel: Number(dCh.value) || 0 }); toast("Detector listening", "info"); if (r.job) wfOpenJob(r.job); } catch (ex) { toast(ex.message, "error"); } });
+    detCard.appendChild(el("div", { class: "toolbar", style: "gap:8px;margin:0" }, el("span", { class: "meta" }, "Channel"), dCh, el("span", { class: "meta" }, "(0 = hop all)"), dBtn));
   }
   body.appendChild(detCard);
   body.appendChild(wfJobsPanel()); wfPollJobs();

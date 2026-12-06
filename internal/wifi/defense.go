@@ -194,7 +194,11 @@ func rfkillIDForIface(iface string) (string, bool) {
 // disassociation management frames and flags a flood — the signature of a
 // Wi-Fi jamming / knock-everyone-off attack against you. It only listens; it
 // transmits nothing. It needs an interface already in monitor mode.
-func (m *Manager) StartDeauthWatch(ctx context.Context, iface string) (*Job, error) {
+//
+// channel 0 makes it hop across the bands the adapter supports, so it catches
+// a flood on any channel rather than only the one the adapter happens to be
+// tuned to; a channel 1-196 locks it there instead.
+func (m *Manager) StartDeauthWatch(ctx context.Context, iface string, channel int) (*Job, error) {
 	bin := resolve("tcpdump")
 	if bin == "" {
 		return nil, errors.New("tcpdump is not installed; install it to use the detector")
@@ -202,18 +206,94 @@ func (m *Manager) StartDeauthWatch(ctx context.Context, iface string) (*Job, err
 	if !validIface(iface) {
 		return nil, errBadIface
 	}
+	title := "Jamming / deauth detector (hopping channels)"
+	if channel > 0 {
+		if channel < 1 || channel > 196 {
+			return nil, errors.New("channel out of range")
+		}
+		_, _ = m.SetChannel(ctx, iface, channel) // lock to the requested channel
+		title = fmt.Sprintf("Jamming / deauth detector (channel %d)", channel)
+	}
 	// -e prints the 802.11 addresses; the filter keeps only deauth/disassoc.
 	args := []string{"-l", "-n", "-e", "-i", iface,
 		"type", "mgt", "subtype", "deauth", "or", "type", "mgt", "subtype", "disassoc"}
 	j := &Job{Iface: iface}
 	w := &deauthWatch{bySrc: map[string]int{}}
 	j.onLine = w.line
-	job, err := m.start(ctx, "detect", "Jamming / deauth detector", j, bin, args)
+	job, err := m.start(ctx, "detect", title, j, bin, args)
 	if err != nil {
 		return nil, err
 	}
 	w.job = job
+	if channel == 0 {
+		if chans := hopList(adapterBands(ctx, iface)); len(chans) > 1 {
+			go m.hopChannels(job, iface, chans)
+		}
+	}
 	return job, nil
+}
+
+// hopChannels retunes the monitor interface across a channel list while the
+// detector job runs, so tcpdump sees frames on every band in turn. It stops as
+// soon as the job does. A ~500 ms dwell per channel matches airodump's sweep.
+func (m *Manager) hopChannels(j *Job, iface string, chans []int) {
+	t := time.NewTicker(500 * time.Millisecond)
+	defer t.Stop()
+	for i := 0; ; i++ {
+		<-t.C
+		j.mu.Lock()
+		running := j.Running
+		j.mu.Unlock()
+		if !running {
+			return
+		}
+		ch := chans[i%len(chans)]
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_, err := m.SetChannel(ctx, iface, ch)
+		cancel()
+		if err == nil {
+			band := "2.4 GHz"
+			if ch > 14 {
+				band = "5 GHz"
+			}
+			j.note(fmt.Sprintf("··· now on channel %d (%s) ···", ch, band))
+		}
+	}
+}
+
+// adapterBands returns the bands an interface supports, for the hop list.
+func adapterBands(ctx context.Context, iface string) []string {
+	for _, a := range Adapters(ctx) {
+		if a.Iface == iface {
+			return a.Bands
+		}
+	}
+	return nil
+}
+
+// hopList builds the channels to sweep from the adapter's bands. 2.4 GHz is
+// always included; 5 GHz adds the common non-DFS channels (DFS channels are
+// skipped so a radar-detection wait never stalls the sweep). 6 GHz is left out
+// because its channel numbering is ambiguous for `iw set channel` and deauth
+// floods do not work there (management-frame protection is mandatory).
+func hopList(bands []string) []int {
+	out := make([]int, 0, 21)
+	for c := 1; c <= 13; c++ {
+		out = append(out, c)
+	}
+	if containsBand(bands, "5 GHz") {
+		out = append(out, 36, 40, 44, 48, 149, 153, 157, 161)
+	}
+	return out
+}
+
+func containsBand(bands []string, want string) bool {
+	for _, b := range bands {
+		if b == want {
+			return true
+		}
+	}
+	return false
 }
 
 // deauthWatch tallies deauth/disassoc frames over a sliding window and, when

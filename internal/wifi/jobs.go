@@ -119,6 +119,18 @@ func (j *Job) pump(r io.Reader) {
 	}
 }
 
+// note appends an internal status line to the job log without running the
+// per-line hook, so synthetic notes (e.g. channel changes) are not mistaken
+// for captured frames by a parser attached via onLine.
+func (j *Job) note(s string) {
+	j.mu.Lock()
+	j.lines = append(j.lines, s)
+	if len(j.lines) > jobLineCap {
+		j.lines = j.lines[len(j.lines)-jobLineCap:]
+	}
+	j.mu.Unlock()
+}
+
 // Lines returns a copy of the job's recent output.
 func (j *Job) Lines() []string {
 	j.mu.Lock()
