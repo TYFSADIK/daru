@@ -24,6 +24,7 @@ func (s *Server) handleReconScan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request")
 		return
 	}
+	recon.NormalizeHostTarget(&req)
 	// Validate and enforce the authorization gate before anything runs.
 	connector, args, target, err := recon.Prepare(req)
 	if err != nil {
@@ -368,4 +369,33 @@ func (s *Server) handleReconFindings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"findings": findings})
+}
+
+// CloseOrphanScans marks scans still recorded as running as failed. It is
+// called at startup on a single server deployment: no scan can be running
+// before this process has started one, so every "running" record belongs to
+// a server that stopped mid-scan. Left alone, those records show as running
+// forever, cannot be stopped, and count against the person's scan quota.
+// With several replicas another server may really be running them, so it
+// does nothing then.
+func (s *Server) CloseOrphanScans(ctx context.Context) {
+	if s.Replicas > 1 || s.Store == nil {
+		return
+	}
+	ids, err := s.Store.RunningScanIDs(ctx)
+	if err != nil {
+		s.Log.Warn("could not list unfinished scans", "err", err)
+		return
+	}
+	for _, id := range ids {
+		if _, live := s.scanCancels.Load(id); live {
+			continue
+		}
+		if err := s.Store.CompleteScan(ctx, id, "failed", 0, "Daru restarted while this scan was running; run it again"); err != nil {
+			s.Log.Warn("could not close unfinished scan", "scan", id, "err", err)
+		}
+	}
+	if len(ids) > 0 {
+		s.Log.Info("closed scans left running by a previous start", "count", len(ids))
+	}
 }

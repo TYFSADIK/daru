@@ -187,11 +187,14 @@ func init() {
 	register(&Connector{
 		Name: "zmap", Binary: "zmap", Category: CatPortScan, TargetKind: TgtCIDR,
 		Desc: "Single-port, high-speed network scanner for research.", NeedsRoot: true,
-		Profiles: []Profile{{"port", "Scan one port across the range (set ports)"}},
+		Profiles: []Profile{{"port", "Scan one port across the range (ports field, default 80)"}},
 		build: func(c *Connector, r Request) ([]string, error) {
 			port := r.Ports
-			if !validPorts(port) || port == "" {
-				return nil, fmt.Errorf("set a single target port")
+			if port == "" {
+				port = "80" // zmap scans exactly one port; default to HTTP
+			}
+			if !validPorts(port) || strings.ContainsAny(port, ",-") {
+				return nil, fmt.Errorf("zmap scans one port at a time: set a single port, like 443")
 			}
 			// zmap's default blocklist excludes RFC1918 ranges, so an
 			// out-of-the-box scan of a home/office LAN finds nothing. An empty
@@ -222,7 +225,12 @@ func init() {
 		Desc:     "Fast ICMP host discovery across many hosts.",
 		Profiles: []Profile{{"sweep", "Ping sweep, show alive hosts"}},
 		build: func(c *Connector, r Request) ([]string, error) {
-			return []string{"-a", "-q", "-g", "--", r.Target}, nil
+			// -g generates a target list and only accepts a network (CIDR);
+			// fping refuses a single address with it and prints its usage.
+			if strings.Contains(r.Target, "/") {
+				return []string{"-a", "-q", "-g", "--", r.Target}, nil
+			}
+			return []string{"-a", "-q", "--", r.Target}, nil
 		},
 		parse:  parseAliveHosts,
 		verify: verifyName("fping"),
@@ -370,9 +378,13 @@ func init() {
 		Name: "dnsrecon", Binary: "dnsrecon", Category: CatDNS, TargetKind: TgtDomain,
 		Desc:     "DNS enumeration and zone checks.",
 		Profiles: []Profile{{"std", "Standard records"}},
-		build:    func(c *Connector, r Request) ([]string, error) { return []string{"-d", r.Target}, nil },
-		parse:    parseDnsrecon,
-		verify:   verifyName("dnsrecon"),
+		// JSON on stdout: recent dnsrecon releases write their text report
+		// to stderr only, so the text form left nothing to parse.
+		build: func(c *Connector, r Request) ([]string, error) {
+			return []string{"-d", r.Target, "-j", "/dev/stdout"}, nil
+		},
+		parse:  parseDnsrecon,
+		verify: verifyName("dnsrecon"),
 	})
 	register(&Connector{
 		Name: "dnsx", Binary: "dnsx", Category: CatDNS, TargetKind: TgtDomain,

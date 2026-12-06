@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -20,17 +21,18 @@ func init() {
 		Desc:     "Fast port scanner (Rust, wraps nmap for service detection).",
 		Profiles: []Profile{{"quick", "Ports 1-1000"}, {"full", "All 65535 ports"}, {"custom", "Use the ports field"}},
 		build: func(c *Connector, r Request) ([]string, error) {
-			rng := "1-1000"
+			sel := []string{"-r", "1-1000"}
 			switch profileOr(c, r.Profile) {
 			case "full":
-				rng = "1-65535"
+				sel = []string{"-r", "1-65535"}
 			case "custom":
 				if !validPorts(r.Ports) || r.Ports == "" {
 					return nil, fmt.Errorf("provide ports for the custom profile")
 				}
-				rng = r.Ports
+				sel = rustscanPorts(r.Ports)
 			}
-			return []string{"-a", r.Target, "-r", rng, "--ulimit", "5000", "-g", "--", "-Pn", "-sV"}, nil
+			args := append([]string{"-a", r.Target}, sel...)
+			return append(args, "--ulimit", "5000", "-g", "--", "-Pn", "-sV"), nil
 		},
 		parse:  parseRustscan,
 		verify: verifyName("rustscan"),
@@ -104,10 +106,13 @@ func init() {
 		Desc:     "Web crawler that lists endpoints, forms, and JavaScript files.",
 		Profiles: []Profile{{"crawl", "Crawl links, forms, and scripts"}},
 		build: func(c *Connector, r Request) ([]string, error) {
-			return []string{"-url", r.Target, "-plain", "-depth", "2"}, nil
+			// hakrawler v2 reads the start URLs on stdin; the old -url,
+			// -plain and -depth flags no longer exist and make it exit.
+			return []string{"-d", "2", "-u", "-timeout", "300"}, nil
 		},
-		parse:  parseURLList,
-		verify: verifyName("hakrawler"),
+		stdinTarget: true,
+		parse:       parseURLList,
+		verify:      verifyName("hakrawler"),
 	})
 
 	register(&Connector{
@@ -139,15 +144,30 @@ func init() {
 
 var rustscanLineRe = regexp.MustCompile(`(?i)^open\s+(\S+):(\d+)\s*$`)
 
-// parseRustscan reads rustscan grepable output ("Open 10.0.0.1:80").
+// rustscanGreppableRe matches rustscan's -g (greppable) output, the form
+// Daru asks for: "192.168.1.1 -> [22,80,443]".
+var rustscanGreppableRe = regexp.MustCompile(`^(\S+)\s+->\s+\[([\d,\s]*)\]\s*$`)
+
+// parseRustscan reads rustscan output: the greppable form Daru requests
+// ("10.0.0.1 -> [22,80]") and the plain form ("Open 10.0.0.1:80").
 func parseRustscan(out []byte, r Request) []Finding {
 	var findings []Finding
 	seen := map[string]bool{}
+	var pairs [][2]string
 	for _, line := range strings.Split(string(out), "\n") {
-		m := rustscanLineRe.FindStringSubmatch(strings.TrimSpace(line))
-		if m == nil {
-			continue
+		line = strings.TrimSpace(line)
+		if m := rustscanLineRe.FindStringSubmatch(line); m != nil {
+			pairs = append(pairs, [2]string{m[1], m[2]})
+		} else if g := rustscanGreppableRe.FindStringSubmatch(line); g != nil {
+			for _, p := range strings.Split(g[2], ",") {
+				if p = strings.TrimSpace(p); p != "" {
+					pairs = append(pairs, [2]string{g[1], p})
+				}
+			}
 		}
+	}
+	for _, pr := range pairs {
+		m := []string{"", pr[0], pr[1]}
 		key := m[1] + ":" + m[2]
 		if seen[key] {
 			continue
@@ -356,4 +376,35 @@ func postureCollect(ctx context.Context, r Request) ([]Finding, error) {
 		})
 	}
 	return findings, nil
+}
+
+// rustscanPorts turns a port spec into rustscan flags. --range takes only one
+// "start-end" span and --ports only a comma list, so a single span uses
+// --range and anything else is expanded into a comma list.
+func rustscanPorts(spec string) []string {
+	spec = strings.TrimSpace(spec)
+	if parts := strings.Split(spec, "-"); len(parts) == 2 && !strings.Contains(spec, ",") {
+		return []string{"-r", spec}
+	}
+	seen := map[int]bool{}
+	var out []string
+	for _, part := range strings.Split(spec, ",") {
+		part = strings.TrimSpace(part)
+		lo, hi := part, part
+		if i := strings.IndexByte(part, '-'); i >= 0 {
+			lo, hi = part[:i], part[i+1:]
+		}
+		a, err1 := strconv.Atoi(lo)
+		b, err2 := strconv.Atoi(hi)
+		if err1 != nil || err2 != nil || a < 1 || b > 65535 || a > b {
+			continue
+		}
+		for p := a; p <= b; p++ {
+			if !seen[p] {
+				seen[p] = true
+				out = append(out, strconv.Itoa(p))
+			}
+		}
+	}
+	return []string{"-p", strings.Join(out, ",")}
 }

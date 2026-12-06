@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -359,4 +360,31 @@ func validPorts(s string) bool {
 		}
 	}
 	return len(s) <= 256
+}
+
+// NormalizeHostTarget lets a host connector take "host:port" or a URL, as
+// people type them: the host stays in Target and the port moves to Ports
+// when Ports is empty. Without this, "example.com:8443" is refused as an
+// invalid host by the TLS tools and service enumerators.
+func NormalizeHostTarget(r *Request) {
+	c, ok := Get(r.Connector)
+	if !ok || c.TargetKind != TgtHost {
+		return
+	}
+	t := strings.TrimSpace(r.Target)
+	if u, err := url.Parse(t); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
+		t = u.Host
+		if u.Port() == "" && u.Scheme == "https" && r.Ports == "" && c.Category == CatTLS {
+			r.Ports = "443"
+		}
+	}
+	if host, port, err := net.SplitHostPort(t); err == nil && host != "" {
+		if n, err := strconv.Atoi(port); err == nil && n > 0 && n < 65536 {
+			t = host
+			if r.Ports == "" {
+				r.Ports = port
+			}
+		}
+	}
+	r.Target = t
 }
