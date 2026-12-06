@@ -1127,6 +1127,46 @@ input.ui-switch:checked::after { transform: translateX(16px); }
 .wf-log { background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; max-height: 60vh; overflow: auto; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
 .wf-tool .meta { min-height: 32px; }
 
+/* --- Wi-Fi scan: live scanning, richer tables --- */
+.wf-live { display: inline-flex; align-items: center; gap: 6px; }
+.wf-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: 0 0 auto; }
+.wf-dot.on { background: var(--green); box-shadow: 0 0 0 0 color-mix(in oklab, var(--green) 70%, transparent); animation: wfPulse 1.4s ease-out infinite; }
+@keyframes wfPulse { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--green) 55%, transparent); } 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .wf-dot.on { animation: none; } }
+
+/* signal: 4 stepped bars + dBm */
+.wf-sig2 { display: inline-flex; align-items: center; gap: 7px; }
+.wf-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+.wf-bars i { display: block; width: 3px; border-radius: 1px; background: var(--border); }
+.wf-bars.wf-good i.on { background: var(--green); }
+.wf-bars.wf-warn i.on { background: var(--amber); }
+.wf-bars.wf-bad i.on { background: var(--red); }
+.wf-sig2 small { color: var(--muted); min-width: 34px; }
+
+.wf-band { background: color-mix(in srgb, var(--info) 15%, transparent); color: var(--info); }
+.wf-band-5 { background: color-mix(in srgb, var(--accent-2) 20%, transparent); color: var(--accent-2); }
+.wf-band-6 { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); }
+
+.wf-ap-table td { vertical-align: middle; }
+.wf-apname b { color: var(--text-strong); }
+.wf-vendor { font-size: 11px; color: var(--muted); }
+.wf-exp { min-width: 42px; display: inline-flex; align-items: center; gap: 4px; }
+.wf-exp::before { content: "▸"; font-size: 10px; transition: transform .15s; }
+.wf-exp.open::before { transform: rotate(90deg); }
+.wf-ap-row.expanded > td { border-bottom: none; }
+.wf-ap-clients > td { background: var(--bg-2); padding: 8px 12px 12px; }
+.wf-client-mini { display: flex; flex-direction: column; gap: 4px; }
+.wf-cm-row { display: grid; grid-template-columns: 1.3fr 1.3fr auto auto; gap: 10px; align-items: center; padding: 3px 6px; border-radius: var(--radius); }
+.wf-cm-row:hover { background: color-mix(in oklab, var(--accent) 6%, transparent); }
+
+.wf-scan-controls input, .wf-scan-controls select { height: 34px; }
+
+/* jobs */
+.wf-job-ico { display: inline-flex; color: var(--muted); flex: 0 0 auto; }
+.wf-job-ico .line-icon { color: var(--accent); }
+.wf-job-err { color: var(--red); font-size: 12px; }
+.wf-job.on .wf-job-ico .line-icon { color: var(--green); }
+
 /* ===================== NETWORK (god mode) ===================== */
 .ng-section { margin-bottom: 16px; }
 .ng-ctx { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 14px; }

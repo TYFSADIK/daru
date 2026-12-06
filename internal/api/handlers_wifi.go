@@ -6,8 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/TYFSADIK/daru/internal/auth"
+	"github.com/TYFSADIK/daru/internal/recon"
 	"github.com/TYFSADIK/daru/internal/wifi"
 )
 
@@ -239,7 +241,125 @@ func (s *Server) handleWifiScanResult(w http.ResponseWriter, r *http.Request) {
 	}
 	j, _ := s.Wifi.Get(r.PathValue("id"))
 	running := j != nil && j.Running
-	writeJSON(w, http.StatusOK, map[string]any{"result": res, "running": running})
+	resp := map[string]any{
+		"result":  enrichScan(res),
+		"running": running,
+		"stats":   scanStats(res),
+	}
+	if j != nil {
+		resp["elapsed_ms"] = scanElapsed(j).Milliseconds()
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// scanElapsed is how long a scan job has been (or was) running.
+func scanElapsed(j *wifi.Job) time.Duration {
+	end := j.Finished
+	if j.Running || end.IsZero() {
+		end = time.Now()
+	}
+	if j.Started.IsZero() {
+		return 0
+	}
+	return end.Sub(j.Started)
+}
+
+// wifiBand names the band a 802.11 channel sits in, for display.
+func wifiBand(ch int) string {
+	switch {
+	case ch <= 0:
+		return ""
+	case ch <= 14:
+		return "2.4 GHz"
+	case ch <= 177:
+		return "5 GHz"
+	default:
+		return "6 GHz"
+	}
+}
+
+// security classifies an AP's encryption into a word the UI colours:
+// "open" and "wep" are insecure, "wpa"/"wpa2"/"wpa3" increasingly safe.
+func securityClass(privacy, auth string) string {
+	p := strings.ToUpper(privacy + " " + auth)
+	switch {
+	case strings.Contains(p, "WPA3"):
+		return "wpa3"
+	case strings.Contains(p, "WPA2"):
+		return "wpa2"
+	case strings.Contains(p, "WPA"):
+		return "wpa"
+	case strings.Contains(p, "WEP"):
+		return "wep"
+	case strings.TrimSpace(privacy) == "" || strings.Contains(p, "OPN") || strings.Contains(p, "OPEN"):
+		return "open"
+	default:
+		return "wpa2"
+	}
+}
+
+// enrichScan adds the manufacturer (from the MAC prefix), the band and a
+// security class to every access point and client, so the page can show
+// them without the client guessing. The underlying scan structs are left
+// untouched; this builds plain maps for the response.
+func enrichScan(res wifi.ScanResult) map[string]any {
+	aps := make([]map[string]any, 0, len(res.APs))
+	for _, ap := range res.APs {
+		aps = append(aps, map[string]any{
+			"bssid": ap.BSSID, "essid": ap.ESSID, "channel": ap.Channel,
+			"power": ap.Power, "privacy": ap.Privacy, "cipher": ap.Cipher,
+			"auth": ap.Auth, "beacons": ap.Beacons, "data": ap.Data,
+			"clients": ap.Clients, "first_seen": ap.FirstSeen, "last_seen": ap.LastSeen,
+			"vendor": recon.VendorForMAC(ap.BSSID), "band": wifiBand(ap.Channel),
+			"security": securityClass(ap.Privacy, ap.Auth),
+		})
+	}
+	clients := make([]map[string]any, 0, len(res.Clients))
+	for _, c := range res.Clients {
+		clients = append(clients, map[string]any{
+			"mac": c.MAC, "bssid": c.BSSID, "power": c.Power, "packets": c.Packets,
+			"probes": c.Probes, "first_seen": c.FirstSeen, "last_seen": c.LastSeen,
+			"vendor": recon.VendorForMAC(c.MAC),
+		})
+	}
+	return map[string]any{"aps": aps, "clients": clients}
+}
+
+// scanStats summarises a scan for the headline tiles.
+func scanStats(res wifi.ScanResult) map[string]any {
+	var open, wep, b24, b5, b6, strongest int
+	strongest = -200
+	bySec := map[string]int{}
+	for _, ap := range res.APs {
+		sc := securityClass(ap.Privacy, ap.Auth)
+		bySec[sc]++
+		switch sc {
+		case "open":
+			open++
+		case "wep":
+			wep++
+		}
+		switch wifiBand(ap.Channel) {
+		case "2.4 GHz":
+			b24++
+		case "5 GHz":
+			b5++
+		case "6 GHz":
+			b6++
+		}
+		if ap.Power > strongest {
+			strongest = ap.Power
+		}
+	}
+	if len(res.APs) == 0 {
+		strongest = 0
+	}
+	return map[string]any{
+		"aps": len(res.APs), "clients": len(res.Clients),
+		"open": open, "wep": wep, "insecure": open + wep,
+		"band_24": b24, "band_5": b5, "band_6": b6,
+		"strongest": strongest, "by_security": bySec,
+	}
 }
 
 func (s *Server) handleWifiCapture(w http.ResponseWriter, r *http.Request) {
