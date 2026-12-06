@@ -227,7 +227,10 @@ func (m *Manager) StartDeauthWatch(ctx context.Context, iface string, channel in
 	w.job = job
 	if channel == 0 {
 		if chans := hopList(adapterBands(ctx, iface)); len(chans) > 1 {
-			go m.hopChannels(job, iface, chans)
+			// Detach from the request context (the hopper, like the job, must
+			// outlive the HTTP request) while keeping its values, rather than
+			// starting from a background context.
+			go m.hopChannels(context.WithoutCancel(ctx), job, iface, chans)
 		}
 	}
 	return job, nil
@@ -236,7 +239,7 @@ func (m *Manager) StartDeauthWatch(ctx context.Context, iface string, channel in
 // hopChannels retunes the monitor interface across a channel list while the
 // detector job runs, so tcpdump sees frames on every band in turn. It stops as
 // soon as the job does. A ~500 ms dwell per channel matches airodump's sweep.
-func (m *Manager) hopChannels(j *Job, iface string, chans []int) {
+func (m *Manager) hopChannels(ctx context.Context, j *Job, iface string, chans []int) {
 	t := time.NewTicker(500 * time.Millisecond)
 	defer t.Stop()
 	for i := 0; ; i++ {
@@ -248,8 +251,8 @@ func (m *Manager) hopChannels(j *Job, iface string, chans []int) {
 			return
 		}
 		ch := chans[i%len(chans)]
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		_, err := m.SetChannel(ctx, iface, ch)
+		hopCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		_, err := m.SetChannel(hopCtx, iface, ch)
 		cancel()
 		if err == nil {
 			band := "2.4 GHz"
