@@ -49,13 +49,13 @@ async function renderWifi(view) {
   if (!roleAtLeast(ME.role, "admin")) { view.appendChild(el("div", { class: "empty" }, "Wi-Fi analysis is for administrators.")); return; }
   const tabs = el("div", { class: "results-tabs", style: "margin-bottom:14px" });
   const body = el("div", {});
-  const defs = [["adapters", "Adapters & monitor"], ["scan", "Scan"], ["capture", "Captures"], ["attacks", "Active testing"], ["crack", "Password recovery"], ["tools", "Tools"]];
+  const defs = [["adapters", "Adapters & monitor"], ["scan", "Scan"], ["capture", "Captures"], ["attacks", "Active testing"], ["defense", "Defense & kill switch"], ["crack", "Password recovery"], ["tools", "Tools"]];
   const wanted = (location.hash.split("/")[2] || "").split("?")[0].toLowerCase();
   WIFI.tab = defs.some(([t]) => t === wanted) ? wanted : "adapters";
   function draw() {
     wfStopTimers();
     body.innerHTML = "";
-    ({ adapters: wfAdapters, scan: wfScan, capture: wfCaptures, attacks: wfAttacks, crack: wfCrack, tools: wfTools }[WIFI.tab] || wfAdapters)(body);
+    ({ adapters: wfAdapters, scan: wfScan, capture: wfCaptures, attacks: wfAttacks, defense: wfDefense, crack: wfCrack, tools: wfTools }[WIFI.tab] || wfAdapters)(body);
     [...tabs.children].forEach((c) => c.classList.toggle("active", c.dataset.t === WIFI.tab));
   }
   for (const [t, l] of defs) {
@@ -434,6 +434,13 @@ async function wfAttacks(body) {
   const bBtn = el("button", { class: "btn-primary btn-sm" }, "Start beacon flood");
   bBtn.addEventListener("click", () => wfRunActive(mon, { path: "/api/wifi/beacon", b: { iface: mon } }, "Beacon flood"));
   card("Beacon flood", "Flood the air with fake SSIDs to see how your devices and APs react (MDK4).", bBtn);
+  const rB = el("input", { placeholder: "your AP address (BSSID)", class: "mono", style: "width:100%;margin-bottom:6px" });
+  const rC = el("input", { placeholder: "one device (optional)", class: "mono", style: "width:100%;margin-bottom:6px" });
+  const rRounds = el("input", { type: "number", value: "64", min: "1", max: "1024", title: "rounds (capped at 1024)", style: "width:90px" });
+  const rEng = el("select", { class: "ui-select" }, el("option", { value: "aireplay" }, "aireplay-ng"), el("option", { value: "mdk4" }, "MDK4"));
+  const rBtn = el("button", { class: "btn-primary btn-sm" }, "Run resilience test");
+  rBtn.addEventListener("click", () => wfRunActive(mon, { path: "/api/wifi/resilience", b: { iface: mon, bssid: rB.value.trim(), client: rC.value.trim(), rounds: Number(rRounds.value) || 64, engine: rEng.value } }, "Resilience test"));
+  card("Resilience self-test", "A short, bounded deauth burst against your own AP to measure how fast clients reconnect. Unlike the raw deauth test it will not run endlessly — the burst is capped.", rB, rC, el("div", { class: "toolbar", style: "gap:8px;margin:0" }, el("span", { class: "meta" }, "Rounds"), rRounds, rEng, rBtn));
   body.appendChild(wfJobsPanel()); wfPollJobs();
 }
 
@@ -449,6 +456,60 @@ function wfConfirmActive(label, run) {
       el("button", { class: "btn-primary", onclick: async () => { if (!dlg._chk.checked) { toast("Tick the box to confirm.", "error"); return; } dlg.close(); try { await run(); toast("Started", "info"); } catch (ex) { toast(ex.message, "error"); } } }, "Run")));
   dlg.addEventListener("close", () => dlg.remove());
   document.body.appendChild(dlg); dlg.showModal();
+}
+
+// ---------- Defense & kill switch ----------
+async function wfDefense(body) {
+  let st; try { st = await wfGetStatus(); } catch (ex) { body.appendChild(el("div", { class: "empty" }, ex.message)); return; }
+  const mon = (st.adapters.find((a) => a.mode === "monitor") || {}).iface;
+
+  // Kill switch — only ever touches radios on this host.
+  body.appendChild(el("div", { class: "notice wf-warn" }, el("b", {}, "Kill switch. "),
+    "Turns the Wi-Fi radios on this machine off or on. It can only affect this host — it cannot reach anyone else's device. If you manage Daru over Wi-Fi, turning the radio off will cut your own connection."));
+  const radioCard = el("div", { class: "card" }, el("h3", {}, "Radio kill switch"));
+  const radioBox = el("div", { class: "wf-radios" });
+  radioCard.appendChild(radioBox);
+  const offAll = el("button", { class: "btn-danger btn-sm" }, "Turn all Wi-Fi off");
+  const onAll = el("button", { class: "btn-primary btn-sm" }, "Turn all Wi-Fi back on");
+  radioCard.appendChild(el("div", { class: "toolbar", style: "gap:8px;margin:12px 0 0" }, offAll, onAll));
+  body.appendChild(radioCard);
+
+  async function loadRadios() {
+    radioBox.innerHTML = "";
+    let r; try { r = await API.get("/api/wifi/radio"); } catch (ex) { radioBox.appendChild(el("div", { class: "meta" }, ex.message)); return; }
+    const radios = r.radios || [];
+    if (!radios.length) { radioBox.appendChild(el("div", { class: "meta" }, "No Wi-Fi radios found on this host.")); return; }
+    for (const rd of radios) {
+      const row = el("div", { class: "wf-radio" },
+        el("span", { class: "wf-job-ico" }, lineIcon("shield", 16)),
+        el("span", { class: "wf-apname" }, rd.iface || rd.device, el("span", { class: "wf-vendor" }, " " + rd.device)),
+        el("span", { class: "badge " + (rd.blocked ? "sev-high" : "sev-low") }, rd.blocked ? "radio off" : "radio on"),
+        rd.hard ? el("span", { class: "meta" }, "hardware switch — software can't change it") : null,
+        el("span", { style: "flex:1" }),
+        el("button", { class: "btn-ghost btn-sm", disabled: rd.hard || null, onclick: () => toggleRadio(rd.iface, !rd.blocked) }, rd.blocked ? "Turn on" : "Turn off"));
+      radioBox.appendChild(row);
+    }
+  }
+  async function toggleRadio(iface, block) {
+    try { await API.post("/api/wifi/radio", { iface: iface || "", block }); toast(block ? "Radio off" : "Radio on", "info"); } catch (ex) { toast(ex.message, "error"); }
+    loadRadios();
+  }
+  offAll.addEventListener("click", () => wfConfirmActive("This turns off every Wi-Fi radio on this machine, cutting any network it serves or uses", async () => { await API.post("/api/wifi/radio", { block: true }); loadRadios(); }));
+  onAll.addEventListener("click", async () => { try { await API.post("/api/wifi/radio", { block: false }); toast("Wi-Fi back on", "info"); } catch (ex) { toast(ex.message, "error"); } loadRadios(); });
+  loadRadios();
+
+  // Jamming / deauth-flood detector — passive, transmits nothing.
+  const detCard = el("div", { class: "card" }, el("h3", {}, "Jamming / deauth-flood detector"),
+    el("div", { class: "meta", style: "margin-bottom:10px" }, "Listens on a monitor interface for the deauthentication and disassociation frames a jammer uses to knock devices off a network. It only listens — it transmits nothing. When a flood is seen the job below shows a verdict with the likely source address."));
+  if (!mon) {
+    detCard.appendChild(el("div", { class: "notice" }, "Put an adapter in monitor mode first on the Adapters tab to run the detector."));
+  } else {
+    const dBtn = el("button", { class: "btn-primary btn-sm" }, "Start detector on " + mon);
+    dBtn.addEventListener("click", async () => { try { const r = await API.post("/api/wifi/detect", { iface: mon }); toast("Detector listening", "info"); if (r.job) wfOpenJob(r.job); } catch (ex) { toast(ex.message, "error"); } });
+    detCard.appendChild(dBtn);
+  }
+  body.appendChild(detCard);
+  body.appendChild(wfJobsPanel()); wfPollJobs();
 }
 
 // ---------- Password recovery ----------
@@ -553,7 +614,7 @@ function wfCheck(onChange, checked) {
   i.addEventListener("change", () => onChange(i.checked));
   return i;
 }
-const WF_JOB_ICON = { scan: "radar", capture: "doc", pmkid: "doc", deauth: "bolt", wps: "lock", crack: "lock", framework: "blocks", wash: "radar", beacon: "bolt" };
+const WF_JOB_ICON = { scan: "radar", capture: "doc", pmkid: "doc", deauth: "bolt", wps: "lock", crack: "lock", framework: "blocks", wash: "radar", beacon: "bolt", resilience: "shield", detect: "radar" };
 function wfJobsPanel() {
   const box = el("div", { class: "card wf-jobs", id: "wf-jobs" }, el("div", { class: "spinner" }, "..."));
   return box;

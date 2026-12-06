@@ -1165,6 +1165,9 @@ input.ui-switch:checked::after { transform: translateX(16px); }
 .wf-job-ico { display: inline-flex; color: var(--muted); flex: 0 0 auto; }
 .wf-job-ico .line-icon { color: var(--accent); }
 .wf-job-err { color: var(--red); font-size: 12px; }
+.wf-radios { display: flex; flex-direction: column; }
+.wf-radio { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--border-soft); }
+.wf-radio:first-child { border-top: 0; }
 .wf-job.on .wf-job-ico .line-icon { color: var(--green); }
 
 /* ===================== NETWORK (god mode) ===================== */
