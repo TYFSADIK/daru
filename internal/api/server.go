@@ -85,7 +85,11 @@ type Server struct {
 	// Replicas is how many Daru servers share the ingest limit. Each
 	// server enforces IngestMaxEPS / Replicas, so together they stay
 	// within the deployment wide limit. 0 or 1 means a single server.
-	Replicas              int
+	Replicas int
+	// ScanSlots is how many recon scans this server runs at once, for all
+	// users together (DARU_SCAN_SLOTS, default 4). A scan that finds no free
+	// slot within 10 seconds is refused as busy.
+	ScanSlots             int
 	ScanConcurrentPerUser int // running scans per user
 	ScanPerHourPerUser    int // scans started per user per hour
 	SchedulesPerUser      int // scheduled scans owned per user
@@ -139,7 +143,11 @@ func limitOr(v, def int) int {
 func (s *Server) initLimits() {
 	s.initOnce.Do(func() {
 		if s.reconSem == nil {
-			s.reconSem = make(chan struct{}, 4)
+			slots := s.ScanSlots
+			if slots <= 0 {
+				slots = 4
+			}
+			s.reconSem = make(chan struct{}, slots)
 		}
 		eps := limitOr(s.IngestMaxEPS, DefaultIngestMaxEPS)
 		if s.Replicas > 1 && eps > 0 {

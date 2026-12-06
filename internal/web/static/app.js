@@ -1027,6 +1027,30 @@ function reconTarget(input, kind) {
 
 const looksIP = (s) => /^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/.test(String(s).trim());
 
+// targetLooksPublic guesses whether a target is on the public internet, so
+// the form can ask for the permission reference up front instead of every
+// tool being refused one after another. Private and loopback addresses and
+// local names (localhost, .local, .lan, .home, .internal, single labels)
+// count as local; any other name or address counts as public. The server
+// still makes the real decision after resolving the name.
+function targetLooksPublic(input) {
+  let h = String(input || "").trim().toLowerCase();
+  if (!h) return false;
+  h = h.replace(/^[a-z]+:\/\//, "").replace(/[/?#].*$/, "");
+  if (/^\[/.test(h)) h = h.replace(/^\[|\](:\d+)?$/g, "");
+  else if ((h.match(/:/g) || []).length === 1) h = h.replace(/:\d+$/, "");
+  const cidr = String(input).trim().match(/^(\d{1,3}(?:\.\d{1,3}){3})\/\d{1,2}$/);
+  if (cidr) h = cidr[1];
+  const m = h.match(/^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
+  if (m) {
+    const a = +m[1], b = +m[2];
+    return !(a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127));
+  }
+  if (h.includes(":")) return !(h === "::1" || /^f[cd]/.test(h) || /^fe[89ab]/.test(h));
+  if (h === "localhost" || !h.includes(".")) return false;
+  return !/\.(local|lan|home|internal|localdomain|home\.arpa)$/.test(h);
+}
+
 // planTask turns a task and a target into concrete scan requests.
 function planTask(task, input, connectors) {
   const byName = Object.fromEntries((connectors || []).map((c) => [c.name, c]));
@@ -1050,6 +1074,8 @@ function planTask(task, input, connectors) {
     for (const c of connectors) {
       if (TOOL_SKIP_FOR_ALL.has(c.name) || !fits.includes(c.target_kind)) continue;
       if (/\/\d+$/.test(input) && c.target_kind === "host") continue;
+      // trufflehog clones a git repository; a plain website is not one.
+      if (c.name === "trufflehog" && !/\.git\/?$|github\.com|gitlab\.|bitbucket\.org|codeberg\.org/i.test(input)) continue;
       add(c.name);
     }
   } else for (const [n, p] of task.steps) add(n, p);
@@ -1107,7 +1133,8 @@ function renderReconTasks(view, connectorsP, onStarted) {
     if (t.kind !== "local") {
       fields.push({ name: "external", label: "This is on the public internet (not my home or office network)", type: "checkbox", value: false });
       fields.push({ name: "ref", label: "Permission reference (needed for public internet targets)", type: "text", placeholder: "e.g. contract, ticket, or email reference",
-        validate: (v, all) => (all.external && String(v || "").trim().length < 4 ? "Give the reference for your written permission." : "") });
+        validate: (v, all) => ((all.external || targetLooksPublic(all.target)) && String(v || "").trim().length < 4
+          ? (all.external ? "Give the reference for your written permission." : "This target is on the public internet, so give the reference for your written permission to test it.") : "") });
     }
     fields.push({ name: "repeat", label: "Repeat automatically", type: "select", value: "no",
       options: [{ value: "no", label: "No, just once" }, { value: "daily", label: "Every night at 03:00" }, { value: "weekly", label: "Every Sunday at 03:00" }],
@@ -1133,12 +1160,13 @@ function renderReconTasks(view, connectorsP, onStarted) {
       if (skipped.length) box.appendChild(el("div", { class: "meta" }, "Skipped: " + skipped.join(", ")));
     };
     draw();
-    await runPlan(plan, { ref: v.ref, external: v.external }, () => { draw(); onStarted && onStarted(); });
+    const external = !!v.external || targetLooksPublic(v.target);
+    await runPlan(plan, { ref: v.ref, external }, () => { draw(); onStarted && onStarted(); });
     if (v.repeat && v.repeat !== "no") {
       const cron = v.repeat === "daily" ? "0 3 * * *" : "0 3 * * 0";
       let made = 0;
       for (const p of plan) {
-        try { await API.post("/api/recon/schedules", { connector: p.connector, target: p.target, profile: p.profile, cron, authorization_ref: v.ref || "", allow_external: !!v.external }); made++; }
+        try { await API.post("/api/recon/schedules", { connector: p.connector, target: p.target, profile: p.profile, cron, authorization_ref: v.ref || "", allow_external: external, confirmed: true }); made++; }
         catch (ex) { toast(`Could not schedule ${p.connector}: ${ex.message}`, "error"); }
       }
       if (made) toast(`${made} scan${made > 1 ? "s" : ""} scheduled ${v.repeat === "daily" ? "every night" : "every week"}. See Scheduled scans below.`, "info");
@@ -2962,7 +2990,7 @@ async function renderRecon(view) {
       const r = await API.post("/api/recon/scan", {
         connector: connSel.value, target: targetIn.value.trim(), profile: profSel.value,
         ports: portsIn.value.trim(), authorization_ref: authIn.value.trim(),
-        allow_external: extChk.checked, confirmed: confirmChk.checked,
+        allow_external: extChk.checked || (targetLooksPublic(targetIn.value) && confirmChk.checked && authIn.value.trim().length >= 3), confirmed: confirmChk.checked,
       });
       toast("Scan started");
       loadHistory();
@@ -3390,7 +3418,7 @@ async function renderToolPage(view, name) {
       await API.post("/api/recon/scan", {
         connector: c.name, target: targetIn.value.trim(), profile: profSel.value,
         ports: portsIn.value.trim(), authorization_ref: authIn.value.trim(),
-        allow_external: extChk.checked, confirmed: confirmChk.checked,
+        allow_external: extChk.checked || (targetLooksPublic(targetIn.value) && confirmChk.checked && authIn.value.trim().length >= 3), confirmed: confirmChk.checked,
       });
       toast("Scan started"); loadHist();
     } catch (ex) { err.textContent = ex.message; }

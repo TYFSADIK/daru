@@ -430,3 +430,20 @@ func newUUID() string {
 	b[8] = (b[8] & 0x3f) | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
+
+// RunningScanIDs lists scans still marked running. A scan left running by a
+// server that restarted mid-scan stays that way forever unless something
+// closes it, so callers use this to find such orphans.
+func (s *Store) RunningScanIDs(ctx context.Context) ([]string, error) {
+	res, err := s.Query(ctx, "SELECT toString(id) FROM scans FINAL WHERE status = 'running' LIMIT 1000")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(res.Rows))
+	for _, r := range res.Rows {
+		if len(r) > 0 {
+			out = append(out, asString(r[0]))
+		}
+	}
+	return out, nil
+}

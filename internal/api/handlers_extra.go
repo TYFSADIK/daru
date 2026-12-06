@@ -306,6 +306,18 @@ func (s *Server) handleStopScan(w http.ResponseWriter, r *http.Request) {
 	}
 	v, ok := s.scanCancels.Load(id)
 	if !ok {
+		// Not running here. On a single server that means the process that
+		// ran it is gone (a restart mid-scan), so close the stale record
+		// instead of leaving a scan that shows as running and cannot stop.
+		if rec.Status == "running" && s.Replicas <= 1 {
+			if err := s.Store.CompleteScan(r.Context(), id, "stopped", int(rec.FindingCount), "stopped by a person (Daru had restarted, the tool was no longer running)"); err != nil {
+				writeError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			s.audit(r, "recon.scan_stop", sess.Username, "scan", id, "connector", rec.Connector, "target", rec.Target, "stale", "true")
+			writeJSON(w, http.StatusOK, map[string]any{"stopped": true})
+			return
+		}
 		writeError(w, http.StatusConflict, "this scan is not running on this server")
 		return
 	}

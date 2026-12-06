@@ -270,7 +270,7 @@ func TestNewConnectors(t *testing.T) {
 		t.Errorf("gau args wrong: %v %v", args, err)
 	}
 	args, err = Registry["hakrawler"].runArgs(Request{Target: "https://192.168.1.1/"})
-	if err != nil || args[0] != "-url" {
+	if err != nil || strings.Contains(strings.Join(args, " "), "-url") || !Registry["hakrawler"].stdinTarget {
 		t.Errorf("hakrawler args wrong: %v %v", args, err)
 	}
 	args, err = Registry["trufflehog"].runArgs(Request{Target: "https://192.168.1.1/repo.git"})

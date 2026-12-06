@@ -261,6 +261,7 @@ Configuration (environment variables):
   DARU_INGEST_MAX_EPS        Ingest limit in events/second for the deployment (default 50000, -1 disables)
   DARU_REPLICAS              Number of Daru servers sharing that limit (each enforces its share)
   DARU_SCAN_CONCURRENT_PER_USER  Running recon scans per user (default 2, -1 disables)
+  DARU_SCAN_SLOTS            Recon scans the server runs at once, all users together (default 4)
   DARU_SCAN_PER_HOUR_PER_USER    Recon scans started per user per hour (default 30, -1 disables)
   DARU_SCHEDULES_PER_USER    Scheduled scans owned per user (default 20, -1 disables)
 
@@ -411,6 +412,7 @@ func serve(log *slog.Logger) {
 
 		IngestMaxEPS:          cfg.ingestMaxEPS,
 		Replicas:              envInt("DARU_REPLICAS", log),
+		ScanSlots:             envInt("DARU_SCAN_SLOTS", log),
 		ScanConcurrentPerUser: cfg.scanConcurrent,
 		ScanPerHourPerUser:    cfg.scanPerHour,
 		SchedulesPerUser:      cfg.schedulesPerUser,
@@ -441,7 +443,8 @@ func serve(log *slog.Logger) {
 		log.Info("alert webhooks are unsigned; set DARU_WEBHOOK_SECRET to sign them")
 	}
 	go sched.Run(ctx)
-	go srv.RunScheduler(ctx) // recurring recon scans
+	srv.CloseOrphanScans(ctx) // scans a previous start left "running"
+	go srv.RunScheduler(ctx)  // recurring recon scans
 
 	// Saved allowlist entries from the UI join the environment's.
 	srv.EnvAllowlist = envAllow

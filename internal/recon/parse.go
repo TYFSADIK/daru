@@ -472,7 +472,55 @@ func parseDnsenum(out []byte, r Request) []Finding {
 
 // --- dnsrecon (text; keep records/security findings, drop pure progress) ---
 
+// parseDnsreconJSON reads the record list dnsrecon writes with -j.
+func parseDnsreconJSON(out []byte, r Request) ([]Finding, bool) {
+	trimmed := bytes.TrimSpace(out)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return nil, false
+	}
+	var recs []map[string]any
+	if err := json.Unmarshal(trimmed, &recs); err != nil {
+		return nil, false
+	}
+	var findings []Finding
+	seen := map[string]bool{}
+	for _, rec := range recs {
+		typ, _ := rec["type"].(string)
+		if typ == "" || typ == "ScanInfo" {
+			continue
+		}
+		fields := map[string]string{"type": typ}
+		for k, v := range rec {
+			if sv, ok := v.(string); ok && k != "type" {
+				fields[k] = sv
+			}
+		}
+		name := firstNonEmpty(fields["name"], fields["target"], fields["mname"], fields["exchange"], fields["domain"])
+		value := firstNonEmpty(fields["address"], fields["strings"], fields["target"])
+		title := typ + " " + name
+		if value != "" && value != name {
+			title += " → " + value
+		}
+		if seen[title] {
+			continue
+		}
+		seen[title] = true
+		sev := "info"
+		if strings.Contains(strings.ToLower(typ), "zone_transfer") || strings.EqualFold(fields["zone_transfer"], "success") {
+			sev = "high" // an open AXFR is a real finding
+		}
+		findings = append(findings, Finding{Title: truncate(title, 200), Severity: sev, Target: r.Target, Service: "dns", Fields: fields})
+		if len(findings) >= 3000 {
+			break
+		}
+	}
+	return findings, true
+}
+
 func parseDnsrecon(out []byte, r Request) []Finding {
+	if f, ok := parseDnsreconJSON(out, r); ok {
+		return f
+	}
 	var findings []Finding
 	for _, line := range strings.Split(string(out), "\n") {
 		t := stripANSI(line)
@@ -668,10 +716,35 @@ var interestingSubdomain = map[string]bool{
 	"mail": true, "webmail": true, "remote": true, "citrix": true, "owa": true, "phpmyadmin": true,
 }
 
+// amassFQDNRe matches the names in amass v4's graph output, for example
+// "www.example.com (FQDN) --> a_record --> 192.0.2.1 (IPAddress)".
+var amassFQDNRe = regexp.MustCompile(`(\S+) \(FQDN\)`)
+
+// hostListLines returns one host per line. amass v4 prints relations
+// instead of bare names; from those it keeps the names inside the target
+// domain, so MX and NS hosts of a provider are not reported as subdomains.
+func hostListLines(out []byte, target string) []string {
+	var hosts []string
+	suffix := "." + strings.ToLower(strings.TrimSpace(target))
+	for _, line := range strings.Split(string(out), "\n") {
+		if !strings.Contains(line, "(FQDN)") {
+			hosts = append(hosts, line)
+			continue
+		}
+		for _, m := range amassFQDNRe.FindAllStringSubmatch(line, -1) {
+			h := strings.ToLower(m[1])
+			if "."+h == suffix || strings.HasSuffix(h, suffix) {
+				hosts = append(hosts, h)
+			}
+		}
+	}
+	return hosts
+}
+
 func parseHostList(out []byte, r Request) []Finding {
 	var findings []Finding
 	seen := map[string]bool{}
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range hostListLines(out, r.Target) {
 		h := strings.TrimSpace(line)
 		if h == "" || seen[h] || !hostName(h) {
 			continue
@@ -1917,4 +1990,14 @@ func vulnersFindings(out, addr, port, svc, ver string) []Finding {
 		}
 	}
 	return res
+}
+
+// firstNonEmpty returns the first argument that is not empty.
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }

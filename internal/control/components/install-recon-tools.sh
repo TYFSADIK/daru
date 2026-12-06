@@ -94,6 +94,15 @@ PIPX=""
 if command -v pipx >/dev/null 2>&1; then PIPX="pipx"
 elif python3 -m pipx --version >/dev/null 2>&1; then PIPX="python3 -m pipx"
 fi
+# pipx_tool_runs reports whether a pipx-installed tool starts: its help
+# output must not be a Python traceback.
+pipx_tool_runs() {
+  bin=$(command -v "$1" 2>/dev/null || echo "$HOME/.local/bin/$1")
+  [ -x "$bin" ] || return 1
+  help=$("$bin" -h 2>&1 || "$bin" --help 2>&1 || true)
+  case "$help" in *Traceback*|*ModuleNotFoundError*|*ImportError*) return 1 ;; esac
+  return 0
+}
 if [ -n "$PIPX" ]; then
   say "Installing Python-based scanners with pipx"
   $PIPX ensurepath >/dev/null 2>&1 || true
@@ -109,14 +118,22 @@ if [ -n "$PIPX" ]; then
     "wafw00f:wafw00f"
   do
     name=${spec%%:*}; pkgs=${spec#*:}
-    if command -v "$name" >/dev/null 2>&1; then say "have $name"; continue; fi
+    # A release can install cleanly and still crash on start (dnsrecon 0.10.1
+    # uses urllib's FancyURLopener, removed in Python 3.14), so a tool counts
+    # as present only when it runs.
+    if command -v "$name" >/dev/null 2>&1 && pipx_tool_runs "$name"; then say "have $name"; continue; fi
+    force=""
+    if command -v "$name" >/dev/null 2>&1 || [ -e "$HOME/.local/bin/$name" ]; then
+      warn "$name is installed but does not start; reinstalling"; force="--force"
+    fi
     # Each entry may list a fallback after "|" (usually the project's git
     # repository, for when the PyPI release does not build on this Python).
     done_it=0; out=""
     for pkg in $(printf '%s' "$pkgs" | tr '|' ' '); do
       say "pipx install $pkg"
       # Capture output so we can show the real error and still see the exit code.
-      if out=$($PIPX install "$pkg" 2>&1); then done_it=1; break; fi
+      if out=$($PIPX install $force "$pkg" 2>&1) && pipx_tool_runs "$name"; then done_it=1; break; fi
+      force="--force" # the next candidate replaces a release that installed but does not run
     done
     if [ "$done_it" != 1 ]; then
       printf '%s\n' "$out" | tail -4

@@ -36,6 +36,9 @@ func (s *Server) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 	// Validate target/gate up front so a bad schedule never silently fails.
 	// The stored authorization reference is required for external targets;
 	// there is no placeholder value. Local targets need no reference.
+	norm := recon.Request{Connector: sc.Connector, Target: sc.Target, Ports: sc.Ports}
+	recon.NormalizeHostTarget(&norm)
+	sc.Target, sc.Ports = norm.Target, norm.Ports
 	if _, _, _, err := recon.Prepare(recon.Request{
 		Connector: sc.Connector, Target: sc.Target, Profile: sc.Profile, Ports: sc.Ports,
 		Confirmed: sc.AuthorizationRef != "", AuthorizationRef: sc.AuthorizationRef, AllowExternal: sc.AllowExternal,

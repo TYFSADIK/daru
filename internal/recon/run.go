@@ -244,8 +244,20 @@ func Run(ctx context.Context, c *Connector, args []string, r Request, timeout ti
 	if res.Err == "" || len(out) > 0 {
 		res.Findings = c.runParse(out, r)
 	}
-	if len(res.Findings) == 0 && res.Err == "" && stderr.Len() > 0 {
-		res.Err = truncate(stderr.String(), 2000)
+	if len(res.Findings) == 0 && res.Err == "" {
+		if f, ok := benignNoResult(c.Name, stderr.String()); ok {
+			for i := range f {
+				f[i].Target = r.Target
+			}
+			res.Findings = f
+		} else if res.ExitCode != 0 && stderr.Len() > 0 {
+			// Only a failing exit is an error. Many tools (nuclei,
+			// trufflehog, amass) log progress and warnings to stderr on a
+			// clean run that simply found nothing.
+			res.Err = truncate(stderr.String(), 2000)
+		} else if res.ExitCode != 0 {
+			res.Err = fmt.Sprintf("%s exited with status %d and no output", c.Binary, res.ExitCode)
+		}
 	}
 	return res
 }
@@ -302,4 +314,18 @@ func truncate(s string, n int) string {
 		return s[:n]
 	}
 	return s
+}
+
+// benignNoResult recognizes tool exits that are an answer, not a failure,
+// and turns them into one informational finding.
+func benignNoResult(name, stderr string) ([]Finding, bool) {
+	switch {
+	case (name == "snmpwalk" || name == "snmp-check") && strings.Contains(stderr, "No Response"):
+		return []Finding{{Title: "No SNMP answer with this community string", Severity: "info", Service: "snmp",
+			Detail: "The device did not answer SNMP (UDP 161) with the community tried. SNMP is off, filtered, or uses another community."}}, true
+	case name == "gobuster" && strings.Contains(stderr, "matches the provided options for non existing urls"):
+		return []Finding{{Title: "Site answers every path the same way; directory brute force skipped", Severity: "info", Service: "http",
+			Detail: "Requests for random, non-existent paths got a success or redirect, so every word would look like a hit. Try ffuf, which filters such answers by size: " + truncate(strings.TrimSpace(stderr), 400)}}, true
+	}
+	return nil, false
 }
