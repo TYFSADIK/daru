@@ -786,6 +786,13 @@ the Tools tab, which lists exactly what is still missing:
 sudo sh scripts/install-wifi-tools.sh
 ```
 
+Most come from the Fedora repositories; a few (hcxdumptool, bettercap, mdk4,
+bully, crunch, hostapd-wpe, wifite, airgeddon) come from the
+`caiobruno/fedora-packages` COPR, and horst is built from source. One tool,
+**Wifiphisher**, cannot be installed on current Python (its `roguehostapd`
+dependency is Python 2 only); use **EAPHammer** or **hostapd-wpe** for
+rogue-AP testing instead.
+
 Guardrails, same shape as recon:
 
 - **Administrator only.** Every Wi-Fi route requires the admin role.
@@ -799,9 +806,40 @@ Guardrails, same shape as recon:
 - **Your internet is safe.** Monitor mode is set per interface; the adapter
   carrying your default route is refused and left connected.
 
-The radio tools need raw-socket access, so run Daru as root on a local box for
-Wi-Fi work (`sh scripts/serve-root.sh`), or grant capabilities to the
-individual tools. Set `DARU_WIFI=0` to turn the section off entirely.
+### Privileges for Wi-Fi
+
+The radio tools need raw-socket and interface-control access. There are two ways
+to provide it.
+
+The preferred way keeps Daru running as your normal user (so your phone can
+still reach it on the LAN) and grants the capability to the individual tools:
+
+```bash
+sh scripts/grant-capabilities.sh
+```
+
+This gives `iw`, `ip` and the capture, injection, WPS and rogue-AP tools their
+`cap_net_raw`/`cap_net_admin` capabilities. On a few hardened systems file
+capabilities do not take effect for an unprivileged service even when set
+correctly; if monitor mode still reports "Operation not permitted" after this,
+use the root option below.
+
+Alternatively, run Daru as root on a local box, bound to localhost so nothing
+root faces the LAN:
+
+```bash
+sh scripts/serve-root.sh    # or install it as a root, localhost-only systemd service
+```
+
+When Daru runs as a root service from `/usr/local/bin/daru`, rebuild and
+redeploy it (binary to both `/usr/local/bin` and `~/.local/bin`, then restart
+the service) with:
+
+```bash
+sh scripts/deploy-root.sh
+```
+
+Set `DARU_WIFI=0` to turn the section off entirely.
 
 ## Run with Docker Compose
 
