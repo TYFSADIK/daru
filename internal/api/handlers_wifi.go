@@ -679,8 +679,8 @@ func (s *Server) handleWifiDetect(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	j, err := s.Wifi.StartDeauthWatch(r.Context(), req.Iface)
-	s.job(w, r, "wifi.detect", j, err, "iface", req.Iface)
+	j, err := s.Wifi.StartDeauthWatch(r.Context(), req.Iface, req.Channel)
+	s.job(w, r, "wifi.detect", j, err, "iface", req.Iface, "channel", req.Channel)
 }
 
 func (s *Server) handleWifiJobs(w http.ResponseWriter, r *http.Request) {
