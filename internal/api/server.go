@@ -56,6 +56,11 @@ type Server struct {
 	// WorldViewURL is where God's Eye View runs, embedded on the World
 	// view page. Empty hides the page.
 	WorldViewURL string
+	// WorldViewHost is a hostname that points at Daru and serves the globe
+	// to other computers, behind Daru's login (DARU_WORLDVIEW_HOST). Empty
+	// keeps the globe on the Daru computer only.
+	WorldViewHost string
+	gev           *worldViewGateway
 
 	// Intel matches events against public threat feeds; Geo places
 	// addresses on the map; IDS reads the Suricata network monitor.
@@ -305,7 +310,19 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("/", s.Web)
 	}
 
-	return s.recoverer(s.logger(s.securityHeaders(s.agentGuard(mux))))
+	app := s.recoverer(s.logger(s.securityHeaders(s.agentGuard(mux))))
+	s.initWorldViewGateway()
+	if s.gev == nil {
+		return app
+	}
+	gateway := s.recoverer(http.HandlerFunc(s.serveWorldViewGateway))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.worldViewHost(r) {
+			gateway.ServeHTTP(w, r)
+			return
+		}
+		app.ServeHTTP(w, r)
+	})
 }
 
 // handleLiveCaptureStart validates a capture request and issues a one time
