@@ -17,7 +17,7 @@ authorized recon tooling. No API keys. No cloud. No per-GB licensing.
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-5eead4.svg)](CONTRIBUTING.md)
 [![Stars](https://img.shields.io/github/stars/TYFSADIK/daru?style=social)](https://github.com/TYFSADIK/daru/stargazers)
 
-[Install](#install-one-command) . [Query language](#query-language) . [Screenshots](#screenshots) . [Recon](#recon) . [Contributing](CONTRIBUTING.md)
+[Install](#install-one-command) . [Query language](#query-language) . [Screenshots](#screenshots) . [World view](#world-view-3d-globe) . [Recon](#recon) . [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -365,6 +365,81 @@ flowchart TD
     S --> P["Home picker on Live traffic<br/>one home or all homes"]
     N --> A["Allow phone access on this network<br/>one click adds the network and<br/>this computer's new address to the certificate"]
 ```
+
+## World view (3D globe)
+
+**World view** puts the [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view)
+globe inside Daru: a live 3D Earth with public signals (flights, ships,
+satellites, weather, fires, earthquakes, news, cables and more) and
+**where your own network connects**, drawn as marks and arrows from home.
+
+The installer sets the globe up on every supported Linux (Fedora, Ubuntu,
+Debian, Arch, Raspberry Pi OS): it downloads Node.js (checked against the
+official SHA-256), clones the globe into `~/gods-eye-view`, and runs it as the
+user service `daru-worldview` on `127.0.0.1:4173`. To add or repair it later,
+use **Settings, Control center, God's Eye View, Install**, or run
+`bash ~/.daru/components/worldview.sh install`.
+
+The panel next to the globe steers it without leaving Daru:
+
+| Tab | What it does |
+| --- | --- |
+| **Layers** | All 39 layers in 6 groups, with search, All/None per group, and 13 one-click sets (Air traffic, Disasters, Storm watch, Internet backbone, Night ops...). Layers that need an API key are marked. |
+| **Places** | 414 places in 13 groups (regions, cities by continent, landmarks, nature, hotspots and sea lanes, airports, ports, internet hubs, bases, launch and science sites). Search, favourites, recent places, coordinates in any common format, a distance and direction tool (with the fastest possible fibre round trip), the sun and local sun time at the spot, nearest places, and tours. |
+| **Camera** | Height, heading and tilt, a pad that slides the view, viewpoints (drone, helicopter, airliner, satellite, space station), and spin. |
+| **Look & map** | Six looks (normal, night vision, thermal, retro screen, noir, anime), five base maps, and the globe's size on the page. |
+| **Track** | Follow an aircraft (optionally from the cockpit) or a satellite, with 16 well-known satellites one click away; street-level photos from KartaView, Panoramax, Mapillary or Google. |
+| **Marks** | Pins, labels, highlights, areas, arrows and routes in five colours (the globe draws up to 24). |
+| **My network** | Your connections on the globe: blocklisted only, arrows from home, how many marks they may use, and fly-to buttons for flagged addresses and top countries. |
+| **Saved** | Named views kept in the browser, export and import as JSON, and links that open the same view in the full app. |
+| **Activity** | What the globe actually did, including anything it could not do (a layer or map whose key is missing). |
+
+API keys for the layers and maps that need them are set in the full app
+(**Open the full app**, then Provider Settings).
+
+### Opening the globe from other computers
+
+The globe listens on `127.0.0.1` only. From another computer Daru can serve it
+on a **second hostname, behind Daru's login**:
+
+1. Pick a hostname on the **same domain** as Daru's own address, for example
+   `globe.example.org` next to `daru.example.org`. (The globe's session cookie
+   is SameSite=Lax, so a different domain, or `*.localhost` names, will not
+   work inside the frame.)
+2. Point that hostname at Daru, keeping the original `Host` header. With a
+   Cloudflare tunnel, add it to the ingress next to Daru's own entry:
+
+   ```yaml
+   ingress:
+     - hostname: daru.example.org
+       service: http://localhost:8088
+     - hostname: globe.example.org
+       service: http://localhost:8088
+     - service: http_status:404
+   ```
+
+   then `cloudflared tunnel route dns <tunnel> globe.example.org` and restart
+   cloudflared. A reverse proxy (Caddy, nginx) works the same way.
+3. Set **Globe hostname for other computers** (`DARU_WORLDVIEW_HOST=globe.example.org`)
+   in **Settings, Control center, Daru settings**, and restart Daru.
+
+When World view opens, Daru hands the frame a one-time ticket (valid for a
+minute) that becomes a 12-hour cookie for the globe hostname only. Daru checks
+the user's own session again every 30 seconds, so signing out closes the
+globe too. Daru's cookies and proxy headers never reach the globe. Anyone
+without a ticket gets *401*.
+
+Signed-in Daru users reach the full globe app, including its Provider
+Settings page with the API keys, so give Daru accounts only to people you
+would trust with those keys.
+
+| What you see | Fix |
+| --- | --- |
+| *The globe is not running* | `systemctl --user start daru-worldview` (root install: put `sudo XDG_RUNTIME_DIR=/run/user/0` in front), or Install it from the Control center. |
+| *The 3D globe runs only on the computer where Daru is installed* | You opened Daru from another computer and `DARU_WORLDVIEW_HOST` is not set. Follow the steps above. |
+| *The globe could not be opened from here* | The globe hostname does not reach Daru, or the globe is stopped. Check `curl -I https://globe.example.org/`: it should answer `401`. |
+| The frame stays blank on a gateway hostname | The hostname is on a different domain from Daru's address, so the browser does not send the cookie. Use a name on the same domain. |
+| A layer or map stays empty | It needs an API key: see **Activity**, then set the key in the full app. |
 
 ## AI agents and local models
 
@@ -1139,6 +1214,8 @@ Try `index=syslog severity=error | stats count by host, app`.
 | `DARU_SAML_SP_KEY` / `DARU_SAML_SP_CERT` | | SP key pair (PEM) |
 | `DARU_SAML_USERNAME_ATTR` / `DARU_SAML_GROUP_ATTR` | NameID / `groups` | Identity attributes |
 | `DARU_SAML_ADMIN_GROUP` / `DARU_SAML_POWER_GROUP` | | Group values mapped to roles |
+| `DARU_WORLDVIEW_URL` | `http://127.0.0.1:4173/` | Where the God's Eye View globe runs; empty hides the World view page |
+| `DARU_WORLDVIEW_HOST` | | Hostname that serves the globe to other computers, behind Daru's login (see [World view](#world-view-3d-globe)) |
 
 ### Health, readiness, and metrics
 
