@@ -34,6 +34,11 @@ SUDO=""
 grant() {
   name="$1"; caps="$2"
   path=$(command -v "$name" 2>/dev/null || true)
+  # command -v misses binaries this user may not run yet, such as dumpcap
+  # (root:wireshark 0750) right after joining the wireshark group.
+  for d in /usr/bin /usr/sbin /usr/local/bin; do
+    [ -z "$path" ] && [ -e "$d/$name" ] && path="$d/$name"
+  done
   [ -z "$path" ] && { warn "skip $name (not installed)"; return; }
   # Resolve symlinks so setcap lands on the real file.
   real=$(readlink -f "$path" 2>/dev/null || echo "$path")

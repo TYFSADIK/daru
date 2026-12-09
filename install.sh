@@ -295,15 +295,21 @@ pkg_install() {
 # scripts need, so a fresh machine does not fail halfway.
 ensure_prereqs() {
   local missing=""
-  for c in curl git openssl tar gzip python3; do
+  local need="curl git openssl tar gzip python3"
+  # Linux Node.js downloads are .tar.xz (macOS tar unpacks them without it).
+  [ "$(uname -s)" = Linux ] && need="$need xz"
+  for c in $need; do
     command -v "$c" >/dev/null 2>&1 || missing="$missing $c"
   done
   [ -n "$missing" ] || return 0
   say "Installing what the installer needs:$missing"
   if [ "$IS_ROOT" = 1 ] || [ "$IS_TERMUX" = 1 ] || command -v brew >/dev/null 2>&1 || \
      { [ "$WITH_ROOT" = 1 ] && command -v sudo >/dev/null 2>&1; }; then
+    # The xz command is packaged as xz-utils on Debian and Ubuntu.
+    local pkgs="$missing"
+    command -v apt-get >/dev/null 2>&1 && pkgs=$(printf '%s' "$missing" | sed 's/ xz\b/ xz-utils/')
     # shellcheck disable=SC2086
-    pkg_install $missing || true
+    pkg_install $pkgs || true
   fi
   for c in $missing; do
     command -v "$c" >/dev/null 2>&1 || die "$c is required. Install it with your package manager and run ./install.sh again."
@@ -431,7 +437,7 @@ setup_root_parts() {
     read -r ans || ans=n
     case "$ans" in n* | N*) return 0 ;; esac
   fi
-  [ "$IS_ROOT" = 1 ] || sudo -v || { warn "No administrator rights; skipping. Install them later from Daru, Control center."; return 0; }
+  [ "$IS_ROOT" = 1 ] || sudo -n true 2>/dev/null || sudo -v || { warn "No administrator rights; skipping. Install them later from Daru, Control center."; return 0; }
   RECON_ASSUME_YES=1 PATH="$(dirname "$GO"):$PATH" bash "$COMPONENTS/install-recon-tools.sh" || FAILED="$FAILED scanners"
   if [ "$(uname -s)" = Linux ] && command -v dnf >/dev/null 2>&1; then
     as_root env DARU_USER="$(id -un)" bash "$COMPONENTS/setup-suricata.sh" || FAILED="$FAILED network-monitor"

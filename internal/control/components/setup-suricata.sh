@@ -24,6 +24,10 @@ if ! id "$DARU_USER" >/dev/null 2>&1; then
   exit 1
 fi
 
+# Minimal installs (containers, cloud images) may lack the ip command.
+if ! command -v ip >/dev/null 2>&1 && command -v dnf >/dev/null 2>&1; then
+  dnf install -y -q iproute
+fi
 IFACE="${1:-$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p')}"
 if [[ -z "$IFACE" ]] || ! ip link show "$IFACE" >/dev/null 2>&1; then
   echo "Could not find the network card. Pass it, for example: sudo bash $0 wlp0s20f3" >&2
@@ -57,8 +61,54 @@ sed -i 's|^default-rule-path:.*|default-rule-path: /var/lib/suricata/rules|' "$C
 if ! grep -q '^ *- suricata.rules' "$CONF"; then
   sed -i '/^rule-files:/a\  - suricata.rules' "$CONF"
 fi
-# The card name in the af-packet section, where the default is eth0.
-sed -i "0,/^  - interface: eth0/s//  - interface: $IFACE/" "$CONF"
+# The card name in the first af-packet entry (eth0 by default, or the card a
+# previous run set).
+sed -i "/^af-packet:/,/^[^ #]/{0,/^  - interface: [^d]/s/^  - interface: [^ ]*/  - interface: $IFACE/}" "$CONF"
+# Suricata keeps its compiled rule cache here; without it every start
+# recompiles the rules and logs a warning.
+if id suricata >/dev/null 2>&1; then
+  mkdir -p /var/lib/suricata/cache/sgh
+  chown -R suricata:suricata /var/lib/suricata/cache
+fi
+
+echo "==> Following the network card if its name changes"
+# USB adapters get a new name when they move to another port, and Suricata
+# then fails to start because the card it was told to watch is gone. Before
+# each start, point it at the card that carries the default route.
+mkdir -p /usr/local/libexec /etc/systemd/system/suricata.service.d
+cat >/usr/local/libexec/daru-suricata-iface <<'EOF'
+#!/bin/bash
+# Installed by Daru's setup-suricata.sh. Runs before Suricata starts.
+SYSCONF=/etc/sysconfig/suricata
+CONF=/etc/suricata/suricata.yaml
+[ -f "$SYSCONF" ] || exit 0
+cur=$(sed -n 's/^OPTIONS=.*-i \([^ "]*\).*/\1/p' "$SYSCONF")
+want=$(ip -4 route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1)
+if [ -z "$want" ]; then
+  # No default route yet: keep the configured card while it exists,
+  # otherwise take the first physical card that is up.
+  if [ -n "$cur" ] && [ -e "/sys/class/net/$cur" ]; then exit 0; fi
+  for d in /sys/class/net/*; do
+    [ -e "$d/device" ] && [ "$(cat "$d/operstate" 2>/dev/null)" = up ] && { want=${d##*/}; break; }
+  done
+fi
+if [ -z "$want" ] || [ "$want" = "$cur" ]; then exit 0; fi
+sed -i "s|^OPTIONS=.*|OPTIONS=\"-i $want --user suricata \"|" "$SYSCONF"
+if [ -n "$cur" ] && [ -f "$CONF" ]; then
+  sed -i "s/^  - interface: $cur\$/  - interface: $want/" "$CONF"
+fi
+echo "Suricata now watches $want (was ${cur:-none})"
+EOF
+chmod 755 /usr/local/libexec/daru-suricata-iface
+cat >/etc/systemd/system/suricata.service.d/daru-iface.conf <<'EOF'
+# Installed by Daru's setup-suricata.sh.
+[Service]
+ExecStartPre=/usr/local/libexec/daru-suricata-iface
+# If the card disappears while running, try again; the line above then
+# picks the card's new name.
+Restart=on-failure
+RestartSec=30
+EOF
 
 echo "==> Downloading the Emerging Threats Open rules"
 suricata-update --no-test || suricata-update
