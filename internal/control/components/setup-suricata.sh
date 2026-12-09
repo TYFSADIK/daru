@@ -24,6 +24,10 @@ if ! id "$DARU_USER" >/dev/null 2>&1; then
   exit 1
 fi
 
+# Minimal installs (containers, cloud images) may lack the ip command.
+if ! command -v ip >/dev/null 2>&1 && command -v dnf >/dev/null 2>&1; then
+  dnf install -y -q iproute
+fi
 IFACE="${1:-$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p')}"
 if [[ -z "$IFACE" ]] || ! ip link show "$IFACE" >/dev/null 2>&1; then
   echo "Could not find the network card. Pass it, for example: sudo bash $0 wlp0s20f3" >&2

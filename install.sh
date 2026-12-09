@@ -437,7 +437,7 @@ setup_root_parts() {
     read -r ans || ans=n
     case "$ans" in n* | N*) return 0 ;; esac
   fi
-  [ "$IS_ROOT" = 1 ] || sudo -v || { warn "No administrator rights; skipping. Install them later from Daru, Control center."; return 0; }
+  [ "$IS_ROOT" = 1 ] || sudo -n true 2>/dev/null || sudo -v || { warn "No administrator rights; skipping. Install them later from Daru, Control center."; return 0; }
   RECON_ASSUME_YES=1 PATH="$(dirname "$GO"):$PATH" bash "$COMPONENTS/install-recon-tools.sh" || FAILED="$FAILED scanners"
   if [ "$(uname -s)" = Linux ] && command -v dnf >/dev/null 2>&1; then
     as_root env DARU_USER="$(id -un)" bash "$COMPONENTS/setup-suricata.sh" || FAILED="$FAILED network-monitor"

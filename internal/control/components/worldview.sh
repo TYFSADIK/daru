@@ -9,6 +9,9 @@ install)
   have git || die "git is needed (Fedora: sudo dnf install git; Debian/Ubuntu: sudo apt install git)"
   if [ -d "$DIR/.git" ]; then say "Updating $DIR"; git -C "$DIR" pull --ff-only
   else git clone --depth 1 https://github.com/bilawalsidhu/gods-eye-view.git "$DIR"; fi
+  # npm ci replaces node_modules: a globe still running from the old copy
+  # would answer its module requests with 504 until restarted.
+  systemctl --user stop daru-worldview.service 2>/dev/null || true
   say "Installing its packages (a few minutes)"
   (cd "$DIR" && PATH="$NODE:$PATH" npm ci --no-audit --no-fund)
   env_default worldview HOST 127.0.0.1
@@ -19,7 +22,8 @@ install)
   rm -f "$UNITS/gods-eye-view.service"
   write_unit worldview "God's Eye View globe" "/bin/sh -c 'exec \"$NODE/npm\" run dev -- --host \"\$HOST\" --port \"\$PORT\" --strictPort'" "WorkingDirectory=$DIR
 Environment=PATH=$NODE:/usr/local/bin:/usr/bin"
-  systemctl --user enable --now daru-worldview.service
+  systemctl --user enable daru-worldview.service
+  systemctl --user restart daru-worldview.service
   say "God's Eye View is running on 127.0.0.1:4173"
   ;;
 uninstall) remove_unit worldview; rm -rf "$DIR"; say "God's Eye View removed" ;;
