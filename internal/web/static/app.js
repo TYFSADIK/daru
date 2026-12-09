@@ -1452,21 +1452,147 @@ async function adminAllowlist(body) {
 // ===================== WORLD VIEW (God's Eye View) =====================
 // The globe runs as its own local service; Daru frames its embed mode and
 // drives it with view messages: layers, look, and place.
-const WV_LAYERS = [
-  ["flights", "Flights"], ["military", "Military aircraft"], ["ais-live-vessels", "Ships"], ["satellites", "Satellites"],
-  ["rocket-launches", "Rocket launches"], ["weather-radar", "Rain radar"], ["weather-lightning", "Lightning"],
-  ["weather-cyclones", "Storms"], ["weather-satellite", "Clouds"], ["wind", "Wind"], ["fire-perimeters", "Wildfires"],
-  ["air-quality", "Air quality"], ["cctv", "Public cameras"], ["traffic", "Traffic"], ["transit", "Public transit"], ["rail", "Trains"],
-  ["telegeography-submarine-cables", "Undersea cables"], ["local-datacenters", "Data centers"], ["gnss-integrity", "GPS jamming"],
-  ["drone-airspace", "Drone airspace"], ["radio", "World radio"],
+// God's Eye View controls. The globe takes a "view" message (the globe's
+// src/view/index.js): camera (place, height, heading, tilt), layers, look,
+// base map, up to 24 marks, a followed aircraft or satellite, or
+// street-level photos. Layer ids are the globe's registered layer ids.
+// [id, name, what it shows, key: "" none, "opt" a key adds more, "key" needs one]
+const WV_LAYER_GROUPS = [
+  ["Air & space", [
+    ["flights", "Live flights", "11,000+ aircraft worldwide, with route history", "opt"],
+    ["military", "Military aircraft", "Military ADS-B traffic; emergency squawks in red", ""],
+    ["satellites", "Satellites", "About 1,600 objects: stations, imaging, telecom, Starlink, debris", ""],
+    ["rocket-launches", "Rocket launches", "Launches of the last 30 days with payload and recovery details", "opt"],
+    ["drone-airspace", "Restricted airspace", "US prohibited and restricted airspace (FAA), with altitudes and hours", ""],
+    ["gnss-integrity", "GPS interference", "Regional navigation accuracy; poor scores can mean jamming", ""],
+  ]],
+  ["Sea", [
+    ["ais-live-vessels", "Ships", "Thousands of live vessel positions (AIS)", "key"],
+    ["telegeography-submarine-cables", "Undersea cables", "The internet's cables on the sea floor and where they land", ""],
+    ["sea-marks", "Sea marks", "Buoys, lights and other navigation marks from OpenSeaMap", ""],
+    ["shipwrecks", "Shipwrecks", "Known shipwreck sites", ""],
+  ]],
+  ["Weather & nature", [
+    ["earthquakes", "Earthquakes", "Earthquakes worldwide in the last 24 hours", ""],
+    ["weather-satellite", "Clouds", "Infrared satellite cloud images", ""],
+    ["weather-radar", "Rain radar", "Observed rain radar (contiguous US)", ""],
+    ["weather-lightning", "Lightning", "Lightning density (Americas and Pacific)", ""],
+    ["weather-cyclones", "Storms", "Cyclone positions, forecast tracks and cones", ""],
+    ["wind", "Wind", "Animated forecast wind, with speed, temperature or pressure", ""],
+    ["air-quality", "Air quality", "Pollution readings rated on the AQI scale", "opt"],
+    ["fire-perimeters", "Wildfire areas", "Mapped wildfire burn perimeters", ""],
+    ["local-firms", "Active fires (NASA)", "Satellite fire detections of the last 24 hours", "key"],
+    ["wildlife-sightings", "Wildlife", "Animals seen in the last 48 hours (whales 7 days)", ""],
+    ["ski-pistes", "Ski runs", "Ski pistes mapped in OpenStreetMap", ""],
+  ]],
+  ["Cities & transport", [
+    ["traffic", "Traffic", "Simulated vehicles on real roads; live speeds with a TomTom key", "opt"],
+    ["transit", "Public transit", "Live buses, trams, metros and ferries in supported cities", ""],
+    ["rail", "Trains", "Live trains in the US, Australia, parts of Europe and Malaysia", ""],
+    ["bikeshare", "Bike share", "Live bike-share station availability", ""],
+    ["directions", "Directions", "Routes between two points you click (works in the full app)", ""],
+    ["cctv", "Public cameras", "Thousands of public traffic and city cameras, placed in 3D", ""],
+    ["alpr-cameras", "Plate-reader cameras", "License plate reader locations mapped in OpenStreetMap", ""],
+    ["street-level", "Street-level photos", "Street photo coverage (Mapillary, KartaView, Panoramax, Google)", "opt"],
+  ]],
+  ["Infrastructure & security", [
+    ["news", "News & conflicts", "News of the last 24 hours, and conflict events from GDELT", "opt"],
+    ["local-datacenters", "Data centers", "Data center locations worldwide", ""],
+    ["local-dams", "Dams", "Dam locations worldwide", ""],
+    ["military-installations", "Military sites", "Community-mapped military sites; incomplete by nature", ""],
+    ["military-awareness", "Global context", "Open-source context about what is near the view", ""],
+    ["s2-ghostmaps", "S2 GhostMaps", "Open-source conflict maps by S2 Underground (updated live)", ""],
+    ["radio", "World radio", "Up to 750 live radio stations placed where they broadcast", ""],
+  ]],
+  ["Imagery & scenes", [
+    ["recent-imagery", "Recent satellite images", "The newest free satellite pictures of the area", ""],
+    ["bhote-koshi-2026", "Nepal flood 2026", "Bhote Koshi flood path, witness sources, before and after", ""],
+    ["bhote-koshi-locator", "Nepal flood locator", "Marks where the Bhote Koshi flood scene is", ""],
+  ]],
 ];
-const WV_STYLES = [["normal", "Normal"], ["surveillance", "Night vision"], ["thermal", "Thermal (FLIR)"], ["retro", "Retro screen"], ["noir", "Noir"]];
-const WV_PLACES = [
-  ["World", 20, 10, 20000000], ["North America", 40, -100, 7000000], ["Europe", 50, 12, 5000000], ["Middle East", 28, 45, 4500000],
-  ["South Asia", 22, 82, 5000000], ["East Asia", 32, 120, 5500000], ["Africa", 3, 20, 8000000], ["South America", -18, -60, 7000000],
-  ["Oceania", -25, 140, 6500000], ["London", 51.507, -0.128, 60000], ["New York", 40.713, -74.006, 60000], ["Dubai", 25.205, 55.271, 60000],
-  ["Dhaka", 23.81, 90.41, 60000], ["Tokyo", 35.68, 139.76, 60000],
+const WV_LAYER_INFO = new Map(WV_LAYER_GROUPS.flatMap(([, ls]) => ls.map((l) => [l[0], l])));
+// [name, what it is for, layers, style]
+const WV_PRESETS = [
+  ["Air traffic", "Planes, military flights, restricted airspace and GPS trouble", ["flights", "military", "drone-airspace", "gnss-integrity"]],
+  ["Space watch", "Satellites and recent launches", ["satellites", "rocket-launches"]],
+  ["Sea & cables", "Ships, sea marks and the undersea internet cables", ["ais-live-vessels", "sea-marks", "telegeography-submarine-cables"]],
+  ["Disasters", "Earthquakes, storms, wildfires and the news about them", ["earthquakes", "weather-cyclones", "fire-perimeters", "local-firms", "news"]],
+  ["News & conflict", "News, conflict events, conflict maps and context", ["news", "s2-ghostmaps", "military-awareness", "military"]],
+  ["Storm watch", "Clouds, rain, lightning, storms and wind", ["weather-satellite", "weather-radar", "weather-lightning", "weather-cyclones", "wind"]],
+  ["Fire watch", "Wildfires, NASA fire detections, wind and air quality", ["fire-perimeters", "local-firms", "wind", "air-quality"]],
+  ["Security watch", "Military flights and sites, conflict maps, GPS jamming", ["military", "military-installations", "military-awareness", "s2-ghostmaps", "gnss-integrity"]],
+  ["Internet backbone", "Cables and data centers: pairs well with My network", ["telegeography-submarine-cables", "local-datacenters"]],
+  ["City live", "Traffic, transit, trains, bike share and public cameras", ["traffic", "transit", "rail", "bikeshare", "cctv"]],
+  ["Infrastructure", "Data centers, dams, cables and military sites", ["local-datacenters", "local-dams", "telegeography-submarine-cables", "military-installations"]],
+  ["Night ops", "Flights, military and satellites in night vision", ["flights", "military", "satellites"], "surveillance"],
+  ["Thermal sweep", "Fires and wind in the thermal look", ["fire-perimeters", "local-firms", "wind"], "thermal"],
 ];
+const WV_STYLES = [
+  ["normal", "Normal", "True colour"], ["surveillance", "Night vision", "Green night-vision sensor"],
+  ["thermal", "Thermal (FLIR)", "Heat-camera palette"], ["retro", "Retro screen", "Old CRT monitor with scanlines"],
+  ["noir", "Noir", "Black and white film"], ["anime", "Anime", "Cartoon shading"],
+];
+const WV_STYLE_URL = { normal: "normal", retro: "crt", surveillance: "nvg", thermal: "flir", anime: "anime", noir: "noir" };
+const WV_MAPS = [
+  ["", "Globe default", "Keep whatever map the globe uses"],
+  ["esri-imagery", "Satellite (Esri)", "Free satellite photos of the whole planet"],
+  ["photoreal", "Google 3D", "Photorealistic 3D cities; needs a Google Maps key"],
+  ["bing-aerial", "Bing aerial", "Aerial photos (needs the Cesium ion token)"],
+  ["bing-labels", "Bing with labels", "Aerial photos with roads and place names (Cesium ion)"],
+  ["osm", "Street map", "OpenStreetMap"],
+];
+// [name, lat, lon, height in meters, heading, tilt]
+const WV_PLACE_GROUPS = [
+  ["Regions", [
+    ["World", 20, 10, 20000000], ["North America", 40, -100, 7000000], ["South America", -18, -60, 7000000],
+    ["Europe", 50, 12, 5000000], ["Middle East", 28, 45, 4500000], ["Africa", 3, 20, 8000000],
+    ["South Asia", 22, 82, 5000000], ["East Asia", 32, 120, 5500000], ["Southeast Asia", 8, 110, 5000000],
+    ["Oceania", -25, 140, 6500000], ["Arctic", 80, 0, 6000000], ["Antarctica", -82, 0, 7000000],
+    ["Atlantic", 30, -40, 9000000], ["Pacific", 5, -160, 12000000], ["Indian Ocean", -15, 75, 9000000],
+  ]],
+  ["Cities", [
+    ["New York", 40.713, -74.006, 60000], ["Washington", 38.895, -77.036, 50000], ["Los Angeles", 34.052, -118.244, 80000],
+    ["San Francisco", 37.775, -122.419, 50000], ["Chicago", 41.878, -87.63, 60000], ["Toronto", 43.653, -79.383, 60000],
+    ["Mexico City", 19.433, -99.133, 80000], ["São Paulo", -23.55, -46.633, 80000], ["Buenos Aires", -34.604, -58.382, 70000],
+    ["London", 51.507, -0.128, 60000], ["Paris", 48.857, 2.352, 50000], ["Berlin", 52.52, 13.405, 50000],
+    ["Madrid", 40.417, -3.704, 50000], ["Rome", 41.903, 12.496, 50000], ["Moscow", 55.756, 37.617, 70000],
+    ["Kyiv", 50.45, 30.523, 60000], ["Istanbul", 41.008, 28.978, 70000], ["Cairo", 30.044, 31.236, 70000],
+    ["Lagos", 6.524, 3.379, 70000], ["Nairobi", -1.286, 36.817, 60000], ["Johannesburg", -26.204, 28.047, 70000],
+    ["Dubai", 25.205, 55.271, 60000], ["Riyadh", 24.713, 46.675, 70000], ["Tehran", 35.689, 51.389, 70000],
+    ["Tel Aviv", 32.085, 34.782, 50000], ["Karachi", 24.861, 67.01, 70000], ["Delhi", 28.614, 77.209, 70000],
+    ["Mumbai", 19.076, 72.878, 70000], ["Dhaka", 23.81, 90.41, 60000], ["Bangkok", 13.756, 100.502, 60000],
+    ["Singapore", 1.352, 103.82, 50000], ["Jakarta", -6.208, 106.846, 70000], ["Hong Kong", 22.32, 114.17, 50000],
+    ["Shanghai", 31.23, 121.474, 70000], ["Beijing", 39.904, 116.407, 70000], ["Seoul", 37.567, 126.978, 60000],
+    ["Tokyo", 35.68, 139.76, 60000], ["Sydney", -33.869, 151.209, 60000],
+  ]],
+  ["Hotspots & sea lanes", [
+    ["Strait of Hormuz", 26.57, 56.25, 500000], ["Bab-el-Mandeb", 12.6, 43.4, 500000], ["Suez Canal", 30.5, 32.35, 400000],
+    ["Bosphorus", 41.12, 29.07, 120000], ["Black Sea", 43.4, 34, 1500000], ["Eastern Mediterranean", 33.5, 33.5, 1200000],
+    ["Taiwan Strait", 24.5, 119.5, 800000], ["South China Sea", 12, 114, 2500000], ["Strait of Malacca", 2.5, 101.5, 900000],
+    ["Korean DMZ", 38, 127, 400000], ["Strait of Gibraltar", 35.97, -5.6, 200000], ["English Channel", 50.5, 0.5, 500000],
+    ["Panama Canal", 9.08, -79.68, 150000], ["Baltic Sea", 58, 20, 1800000],
+  ]],
+  ["Space & science", [
+    ["Cape Canaveral", 28.49, -80.58, 60000], ["Starbase, Texas", 25.997, -97.155, 30000], ["Vandenberg", 34.742, -120.572, 60000],
+    ["Baikonur", 45.96, 63.31, 80000], ["Kourou", 5.24, -52.77, 60000], ["Jiuquan", 40.96, 100.29, 80000],
+    ["Wenchang", 19.61, 110.95, 60000], ["Sriharikota", 13.72, 80.23, 60000], ["CERN", 46.23, 6.05, 30000],
+  ]],
+];
+const WV_SATS = [["ISS", "25544"], ["Tiangong", "48274"], ["Hubble", "20580"], ["Landsat 9", "49260"], ["Sentinel-2A", "40697"], ["NOAA-20", "43013"], ["GOES-16", "41866"], ["Terra", "25994"]];
+const WV_FOLLOW_KINDS = [["aircraft", "Aircraft (ICAO hex)"], ["military_aircraft", "Military aircraft (ICAO hex)"], ["satellite", "Satellite (NORAD number)"]];
+const WV_STREET = [["kartaview", "KartaView (free)"], ["panoramax", "Panoramax (free)"], ["mapillary", "Mapillary (needs a token)"], ["google", "Google Street View (paid key; switches to Google 3D)"]];
+const WV_MARK_TYPES = [["pin", "Pin"], ["label", "Label"], ["highlight", "Highlight a place"], ["area", "Outline an area"], ["arrow", "Arrow from A to B"], ["route", "Route through points"]];
+const WV_COLORS = [["primary", "Blue"], ["amber", "Amber"], ["cyan", "Cyan"], ["green", "Green"], ["red", "Red"]];
+const WV_MAX_MARKS = 24;
+const WV_ALT_MIN = 100, WV_ALT_MAX = 20000000;
+const wvAltToSlider = (m) => Math.round(1000 * Math.log(m / WV_ALT_MIN) / Math.log(WV_ALT_MAX / WV_ALT_MIN));
+const wvSliderToAlt = (v) => Math.round(WV_ALT_MIN * Math.pow(WV_ALT_MAX / WV_ALT_MIN, v / 1000));
+const wvFmtAlt = (m) => (m >= 10000 ? fmtNum(Math.round(m / 1000)) + " km" : m >= 1000 ? (m / 1000).toFixed(1) + " km" : Math.round(m) + " m");
+const wvCompass = (h) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round((((h % 360) + 360) % 360) / 45) % 8];
+const copyText = (text) => {
+  if (!navigator.clipboard) { prompt("Copy this:", text); return; }
+  navigator.clipboard.writeText(text).then(() => toast("Copied", "info"), () => prompt("Copy this:", text));
+};
 
 async function renderWorldView(view) {
   view.appendChild(pageHead("World view", "God's Eye View: a live 3D globe of public signals, inside Daru"));
@@ -1474,11 +1600,19 @@ async function renderWorldView(view) {
   try { info = await API.get("/api/worldview"); } catch (ex) { view.appendChild(el("div", { class: "empty" }, ex.message)); return; }
   if (!info.configured) { view.appendChild(el("div", { class: "empty" }, "World view is turned off (DARU_WORLDVIEW_URL is empty).")); return; }
   // The globe is reached the same way the browser reaches Daru.
-  const base = new URL(info.url);
+  let base = new URL(info.url);
   if (["127.0.0.1", "localhost"].includes(base.hostname) && ["127.0.0.1", "localhost"].includes(location.hostname)) base.hostname = location.hostname;
-  const fullURL = base.toString();
-  const embedURL = new URL("?embed=1", base).toString();
-  const local = ["127.0.0.1", "localhost", "::1"].includes(location.hostname);
+  let fullURL = base.toString();
+  let embedURL = new URL("?embed=1", base).toString();
+  let local = ["127.0.0.1", "localhost", "::1"].includes(location.hostname);
+  // From another computer the globe comes through Daru's gateway hostname
+  // (DARU_WORLDVIEW_HOST), opened with a one time ticket for this session.
+  if (!local && info.gateway && info.running) {
+    try {
+      const t = await API.post("/api/worldview/ticket", {});
+      base = new URL(t.origin + "/"); fullURL = base.toString(); embedURL = t.url; local = true;
+    } catch (_) { /* fall back to the connections view */ }
+  }
   let apply = null;
   // Connections section: shown on every device, under the globe when there is one.
   const conn = { minutes: Number(localStorage.getItem("daru.wv.minutes") || 60), data: null, show: localStorage.getItem("daru.wv.conn") !== "0" };
@@ -1517,7 +1651,7 @@ async function renderWorldView(view) {
     if (typeof apply === "function") apply();
   };
   if (!local) {
-    view.appendChild(el("div", { class: "notice" }, "The 3D globe runs only on the computer where Daru is installed. Here you can still see where your network connects."));
+    view.appendChild(el("div", { class: "notice" }, info.gateway ? "The globe could not be opened from here (is it running?). You can still see where your network connects." : "The 3D globe runs only on the computer where Daru is installed. Here you can still see where your network connects."));
     view.appendChild(connBox);
     refreshConn();
     return;
@@ -1528,43 +1662,473 @@ async function renderWorldView(view) {
       el("p", { class: "meta" }, "It is a separate program in ~/gods-eye-view, served at " + fullURL)));
     return;
   }
-  const state = { layers: new Set(JSON.parse(localStorage.getItem("daru.wv.layers") || '["flights","satellites"]')), style: localStorage.getItem("daru.wv.style") || "normal", place: WV_PLACES[0] };
-  const frame = el("iframe", { class: "wv-frame", src: embedURL, title: "God's Eye View globe", allow: "fullscreen; microphone; geolocation", referrerpolicy: "no-referrer" });
-  const msg = el("span", { class: "meta" }, "Loading the globe...");
-  let ready = false, seq = 0;
-  apply = () => {
-    localStorage.setItem("daru.wv.layers", JSON.stringify([...state.layers]));
-    localStorage.setItem("daru.wv.style", state.style);
-    if (!ready) return;
-    const [, lat, lon, alt] = state.place;
-    const annotations = conn.show && conn.data ? connectionAnnotations(conn.data.points || [], myLocation()) : [];
-    frame.contentWindow.postMessage({ type: "gev:view", id: "daru-" + ++seq, fresh: true,
-      view: { camera: { lat, lon, altitude_m: alt }, layers: [...state.layers], style: state.style, annotations } }, base.origin);
+  const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (_) { return d; } };
+  const store = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+  const num = (v) => { const n = parseFloat(String(v).replace(",", ".")); return Number.isFinite(n) ? n : null; };
+  const S = {
+    layers: new Set(load("daru.wv.layers", ["flights", "satellites"]).filter((id) => WV_LAYER_INFO.has(id))),
+    style: WV_STYLES.some((s) => s[0] === localStorage.getItem("daru.wv.style")) ? localStorage.getItem("daru.wv.style") : "normal",
+    map: WV_MAPS.some((m) => m[0] === localStorage.getItem("daru.wv.map")) ? localStorage.getItem("daru.wv.map") : "",
+    cam: Object.assign({ name: "World", lat: 20, lon: 10, alt: 20000000, heading: 0, pitch: -90 }, load("daru.wv.cam", {})),
+    follow: null, // { kind, id, cockpit }
+    street: null, // { provider, lat, lon }
+    marks: load("daru.wv.marks", []).filter((m) => m && m.type),
+    net: Object.assign({ onlyBad: false, arrows: true, max: 16 }, load("daru.wv.net", {})),
+    saved: load("daru.wv.saved", []),
+    height: localStorage.getItem("daru.wv.height") || "tall",
   };
+  const persist = () => {
+    store("daru.wv.layers", [...S.layers]); localStorage.setItem("daru.wv.style", S.style); localStorage.setItem("daru.wv.map", S.map);
+    store("daru.wv.cam", S.cam); store("daru.wv.marks", S.marks); store("daru.wv.net", S.net); store("daru.wv.saved", S.saved);
+  };
+
+  // --- the globe frame, its status and activity log ---
+  const frame = el("iframe", { class: "wv-frame wv-h-" + S.height, src: embedURL, title: "God's Eye View globe", allow: "fullscreen; microphone; geolocation", referrerpolicy: "no-referrer" });
+  const dot = el("span", { class: "wv-dot busy", "aria-hidden": "true" });
+  const statusText = el("span", { class: "wv-status-text" }, "Loading the globe...");
+  const summary = el("div", { class: "wv-summary meta" });
+  const logBox = el("ol", { class: "wv-log" });
+  let ready = false, seq = 0, timer = null;
+  const pending = new Map();
+  const log = (text, kind = "") => {
+    logBox.prepend(el("li", { class: kind }, el("time", {}, new Date().toLocaleTimeString()), " ", text));
+    while (logBox.children.length > 40) logBox.lastChild.remove();
+  };
+  const setStatus = (kind, text) => { dot.className = "wv-dot " + kind; statusText.textContent = text; };
+  const camText = () => S.follow ? `following ${S.follow.kind.replace("_", " ")} ${S.follow.id}${S.follow.cockpit ? " (cockpit)" : ""}`
+    : S.street ? `street photos (${S.street.provider || "any source"})`
+    : `${S.cam.name || "custom spot"} · ${wvFmtAlt(S.cam.alt)} · ${wvCompass(S.cam.heading)} · tilt ${S.cam.pitch}°`;
+  const drawSummary = () => {
+    const mapName = (WV_MAPS.find((m) => m[0] === S.map) || WV_MAPS[0])[1];
+    const styleName = (WV_STYLES.find((s) => s[0] === S.style) || WV_STYLES[0])[1];
+    summary.textContent = `${S.layers.size} layer${S.layers.size === 1 ? "" : "s"} · ${styleName} · ${mapName} · ${camText()} · ${S.marks.length} mark${S.marks.length === 1 ? "" : "s"}${conn.show ? " + network" : ""}`;
+  };
+  const netMarks = () => {
+    if (!conn.show || !conn.data) return [];
+    const room = Math.max(0, WV_MAX_MARKS - S.marks.length);
+    return connectionAnnotations(conn.data.points || [], S.net.arrows ? myLocation() : null, { max: Math.min(room, S.net.max), onlyBad: S.net.onlyBad });
+  };
+  const buildView = () => {
+    const v = {
+      camera: { lat: S.cam.lat, lon: S.cam.lon, altitude_m: S.cam.alt, heading_deg: S.cam.heading, pitch_deg: S.cam.pitch },
+      layers: [...S.layers], style: S.style, annotations: [...S.marks, ...netMarks()].slice(0, WV_MAX_MARKS),
+    };
+    if (S.map) v.map = S.map;
+    if (S.follow) v.follow = { kind: S.follow.kind, id: S.follow.id, ...(S.follow.cockpit ? { cockpit: true } : {}) };
+    else if (S.street) v.street_level = { ...(S.street.provider ? { provider: S.street.provider } : {}), ...(S.street.lat != null ? { lat: S.street.lat, lon: S.street.lon } : {}) };
+    return v;
+  };
+  const send = (why) => {
+    persist(); drawSummary();
+    if (!ready) return;
+    const id = "daru-" + ++seq;
+    pending.set(id, why);
+    setStatus("busy", "Applying: " + why + "...");
+    frame.contentWindow.postMessage({ type: "gev:view", id, fresh: true, view: buildView() }, base.origin);
+  };
+  // Quick clicks are gathered into one view.
+  let whyQueue = [];
+  apply = (why) => {
+    if (typeof why === "string") whyQueue.push(why);
+    clearTimeout(timer);
+    timer = setTimeout(() => { const w = [...new Set(whyQueue)].slice(-3).join(", ") || "update"; whyQueue = []; send(w); }, 200);
+  };
+  const stepText = (s) => {
+    const names = { set_visual_style: "look", set_map_stack: "base map", set_layer_visibility: "a layer", track_entity: "follow", follow: "follow (not found yet; it may not be reporting)", camera: "camera flight (interrupted)", show_street_level: "street photos", annotate_map: "marks", control_cockpit: "cockpit view", street_level: "street photos" };
+    return (names[s.step] || s.step) + (s.error ? ": " + s.error : "");
+  };
+  setTimeout(() => { if (!ready && document.body.contains(frame)) setStatus("warn", "The globe is slow to start. It may still be loading map data; try Reload globe if this stays."); }, 30000);
   window.addEventListener("message", function onMsg(e) {
     if (!document.body.contains(frame)) { window.removeEventListener("message", onMsg); return; }
     if (e.source !== frame.contentWindow || e.origin !== base.origin) return;
-    if (e.data && e.data.type === "gev:ready") { ready = true; msg.textContent = "Live. Pick layers and places below; drag to rotate, scroll to zoom."; apply(); }
-    if (e.data && e.data.type === "gev:view-applied" && !e.data.ok) msg.textContent = "The globe could not apply that view.";
+    const d = e.data || {};
+    if (d.type === "gev:ready") { ready = true; setStatus("ok", "Live"); log("Globe ready", "ok"); send("start"); }
+    if (d.type === "gev:view-applied") {
+      const why = pending.get(d.id) || "view"; pending.delete(d.id);
+      if (d.ok) { setStatus("ok", "Live · " + why); log(why + ": done", "ok"); return; }
+      const failed = (d.steps || []).filter((s) => !s.ok);
+      const what = failed.length ? failed.map(stepText).join("; ") : (d.error || "unknown error");
+      setStatus("warn", "Partly applied (" + why + "): " + what);
+      log(why + ": " + what, "warn");
+    }
   });
-  const chips = (items, isOn, onClick) => el("div", { class: "wv-chips" }, ...items.map((it) => {
-    const b = el("button", { class: "wv-chip" + (isOn(it) ? " on" : ""), type: "button" }, typeof it[1] === "string" ? it[1] : it[0]);
-    b.addEventListener("click", () => { onClick(it); b.parentNode.querySelectorAll(".wv-chip").forEach((c, i) => c.classList.toggle("on", isOn(items[i]))); apply(); });
-    return b;
-  }));
-  const panel = el("div", { class: "wv-panel card" },
-    el("div", { class: "wv-row" }, el("b", {}, "Show on the globe"), chips(WV_LAYERS, (l) => state.layers.has(l[0]), (l) => { state.layers.has(l[0]) ? state.layers.delete(l[0]) : state.layers.add(l[0]); })),
-    el("div", { class: "wv-row" }, el("b", {}, "Go to"), chips(WV_PLACES, (p) => p === state.place, (p) => { state.place = p; })),
-    el("div", { class: "wv-row" }, el("b", {}, "Look"), chips(WV_STYLES, (s) => s[0] === state.style, (s) => { state.style = s[0]; })),
-    el("div", { class: "wv-row" }, el("b", {}, "My network"), chips([["conn", "Show where my network connects"]], () => conn.show, () => { conn.show = !conn.show; localStorage.setItem("daru.wv.conn", conn.show ? "1" : "0"); })),
-    el("div", { class: "wv-row wv-foot" }, msg,
-      el("a", { class: "btn-ghost btn-sm", href: fullURL, target: "_blank", rel: "noopener" }, "Open the full app with every tool"),
-      el("button", { class: "btn-ghost btn-sm", type: "button", onclick: () => frame.requestFullscreen && frame.requestFullscreen() }, "Full screen")));
-  view.appendChild(panel);
-  view.appendChild(frame);
+
+  // --- small UI helpers ---
+  const btn = (label, onclick, cls = "btn-ghost btn-sm", title) => el("button", { class: cls, type: "button", onclick, title });
+  const button = (label, onclick, cls, title) => { const b = btn(label, onclick, cls, title); b.textContent = label; return b; };
+  const chip = (label, on, onclick, title) => el("button", { class: "wv-chip" + (on ? " on" : ""), type: "button", onclick, title }, label);
+  const section = (title, ...kids) => el("div", { class: "wv-sec" }, el("h4", {}, title), ...kids);
+  const field = (label, input, hint) => el("label", { class: "wv-field" }, el("span", {}, label), input, hint ? el("small", { class: "meta" }, hint) : null);
+  const select = (opts, value, onchange) => {
+    const s = el("select", {}, ...opts.map(([v, l]) => el("option", { value: v }, l)));
+    s.value = value; s.addEventListener("change", () => onchange(s.value)); return s;
+  };
+  const input = (attrs) => el("input", Object.assign({ type: "text" }, attrs));
+  const goPlace = (p, why) => {
+    const [name, lat, lon, alt, heading, pitch] = p;
+    S.cam = { name, lat, lon, alt, heading: heading ?? 0, pitch: pitch ?? (alt > 1500000 ? -90 : S.cam.pitch) };
+    S.follow = null; S.street = null;
+    apply(why || "Go to " + name);
+  };
+
+  // --- tabs ---
+  const TABS = [["layers", "Layers"], ["places", "Places"], ["camera", "Camera"], ["look", "Look & map"], ["track", "Track"], ["marks", "Marks"], ["network", "My network"], ["saved", "Saved"], ["activity", "Activity"]];
+  let tab = TABS.some((t) => t[0] === localStorage.getItem("daru.wv.tab")) ? localStorage.getItem("daru.wv.tab") : "layers";
+  const tabBar = el("div", { class: "wv-tabs", role: "tablist" });
+  const tabBody = el("div", { class: "wv-tab-body" });
+  const renderTab = () => {
+    tabBar.querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b.dataset.tab === tab); b.setAttribute("aria-selected", b.dataset.tab === tab ? "true" : "false"); });
+    tabBody.innerHTML = "";
+    ({ layers: tabLayers, places: tabPlaces, camera: tabCamera, look: tabLook, track: tabTrack, marks: tabMarks, network: tabNetwork, saved: tabSaved, activity: tabActivity })[tab](tabBody);
+  };
+  for (const [id, label] of TABS) {
+    const b = el("button", { type: "button", role: "tab", "data-tab": id, onclick: () => { tab = id; localStorage.setItem("daru.wv.tab", id); renderTab(); } }, label);
+    tabBar.appendChild(b);
+  }
+
+  // Layers: every layer the globe has, grouped, searchable, with presets.
+  function tabLayers(b) {
+    const q = input({ type: "search", placeholder: "Find a layer (e.g. ships, fire, GPS)", "aria-label": "Find a layer", class: "wv-search" });
+    const list = el("div", { class: "wv-layer-list" });
+    const count = el("span", { class: "meta" });
+    const draw = () => {
+      list.innerHTML = "";
+      count.textContent = `${S.layers.size} of ${WV_LAYER_INFO.size} on`;
+      const term = q.value.trim().toLowerCase();
+      for (const [group, items] of WV_LAYER_GROUPS) {
+        const shown = items.filter(([id, name, desc]) => !term || `${id} ${name} ${desc} ${group}`.toLowerCase().includes(term));
+        if (!shown.length) continue;
+        const on = items.filter((l) => S.layers.has(l[0])).length;
+        list.appendChild(el("div", { class: "wv-group-h" }, el("b", {}, group), el("span", { class: "meta" }, `${on}/${items.length}`),
+          button("All", () => { items.forEach((l) => S.layers.add(l[0])); draw(); apply(group + ": all on"); }),
+          button("None", () => { items.forEach((l) => S.layers.delete(l[0])); draw(); apply(group + ": all off"); })));
+        for (const [id, name, desc, key] of shown) {
+          const cb = el("input", { type: "checkbox" });
+          cb.checked = S.layers.has(id);
+          cb.addEventListener("change", () => { cb.checked ? S.layers.add(id) : S.layers.delete(id); draw(); apply((cb.checked ? "show " : "hide ") + name); });
+          list.appendChild(el("label", { class: "wv-layer" + (cb.checked ? " on" : "") }, cb,
+            el("span", { class: "wv-layer-t" }, el("b", {}, name,
+              key === "key" ? el("span", { class: "wv-key", title: "Needs a free API key, set in the full app's Provider Settings" }, "key") : key === "opt" ? el("span", { class: "wv-key opt", title: "Works without a key; a key adds more" }, "key optional") : null),
+            el("small", {}, desc))));
+        }
+      }
+      if (!list.children.length) list.appendChild(el("div", { class: "empty" }, "No layer matches."));
+    };
+    q.addEventListener("input", draw);
+    b.appendChild(section("Quick sets", el("p", { class: "meta" }, "One click swaps every layer for a ready-made set."),
+      el("div", { class: "wv-chips" }, ...WV_PRESETS.map(([name, desc, layers, style]) => chip(name, false, () => {
+        S.layers = new Set(layers); if (style) S.style = style; draw(); apply("set: " + name);
+      }, desc)), chip("Clear all", false, () => { S.layers.clear(); draw(); apply("all layers off"); }, "Turn every layer off"))));
+    b.appendChild(el("div", { class: "wv-row-flex" }, q, count));
+    b.appendChild(list);
+    draw();
+  }
+
+  // Places: regions, cities, hotspots, launch sites, coordinates, tours.
+  let tourTimer = null, tourIdx = 0;
+  function tabPlaces(b) {
+    for (const [group, places] of WV_PLACE_GROUPS) {
+      const det = el("details", { class: "wv-details" }, el("summary", {}, group + " (" + places.length + ")"),
+        el("div", { class: "wv-chips" }, ...places.map((p) => chip(p[0], S.cam.name === p[0] && !S.follow && !S.street, () => { goPlace(p); renderTab(); }))));
+      if (group === "Regions" || places.some((p) => p[0] === S.cam.name)) det.open = true;
+      b.appendChild(det);
+    }
+    const lat = input({ inputmode: "decimal", placeholder: "23.81", value: String(S.cam.lat) });
+    const lon = input({ inputmode: "decimal", placeholder: "90.41", value: String(S.cam.lon) });
+    const km = input({ inputmode: "decimal", placeholder: "60", value: String(Math.round(S.cam.alt / 100) / 10) });
+    const paste = input({ placeholder: "Paste '23.81, 90.41' or a geo: link" });
+    paste.addEventListener("input", () => {
+      const m = paste.value.match(/(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)/);
+      if (m) { lat.value = m[1]; lon.value = m[2]; }
+    });
+    const go = () => {
+      const la = num(lat.value), lo = num(lon.value), k = num(km.value);
+      if (la == null || lo == null || Math.abs(la) > 90 || Math.abs(lo) > 180) { toast("Enter a latitude (-90 to 90) and a longitude (-180 to 180).", "error"); return; }
+      goPlace([`${la.toFixed(3)}, ${lo.toFixed(3)}`, la, lo, Math.min(WV_ALT_MAX, Math.max(WV_ALT_MIN, (k || 60) * 1000)), S.cam.heading, S.cam.pitch]);
+      renderTab();
+    };
+    b.appendChild(section("Go to coordinates", paste,
+      el("div", { class: "wv-grid3" }, field("Latitude", lat), field("Longitude", lon), field("Height (km)", km)),
+      el("div", { class: "wv-row-flex" }, button("Fly there", go, "btn-primary btn-sm"),
+        button("My location", () => {
+          if (!navigator.geolocation) { toast("This browser cannot share its location.", "error"); return; }
+          navigator.geolocation.getCurrentPosition((pos) => { goPlace(["My location", Math.round(pos.coords.latitude * 1000) / 1000, Math.round(pos.coords.longitude * 1000) / 1000, 30000]); renderTab(); },
+            (err) => toast("Location not shared: " + err.message, "error"), { timeout: 15000 });
+        }, "btn-ghost btn-sm", "Fly to where this device is"),
+        button("Copy coordinates", () => copyText(`${S.cam.lat}, ${S.cam.lon}`), "btn-ghost btn-sm"))));
+    const all = WV_PLACE_GROUPS.flatMap(([g, ps]) => ps.map((p) => [g, p]));
+    const which = select([["all", "All places"], ...WV_PLACE_GROUPS.map(([g]) => [g, g])], localStorage.getItem("daru.wv.tour.group") || "Cities", (v) => localStorage.setItem("daru.wv.tour.group", v));
+    const every = select([["15", "every 15 s"], ["30", "every 30 s"], ["60", "every minute"], ["120", "every 2 minutes"]], localStorage.getItem("daru.wv.tour.every") || "30", (v) => localStorage.setItem("daru.wv.tour.every", v));
+    const tourBtn = button(tourTimer ? "Stop tour" : "Start tour", () => {
+      if (tourTimer) { clearInterval(tourTimer); tourTimer = null; log("Tour stopped"); renderTab(); return; }
+      const list = all.filter(([g]) => which.value === "all" || g === which.value).map(([, p]) => p);
+      const step = () => { if (!document.body.contains(frame)) { clearInterval(tourTimer); tourTimer = null; return; } goPlace(list[tourIdx++ % list.length], "tour: " + list[(tourIdx - 1) % list.length][0]); };
+      step(); tourTimer = setInterval(step, Number(every.value) * 1000); log("Tour started (" + list.length + " places)"); renderTab();
+    }, tourTimer ? "btn-danger btn-sm" : "btn-primary btn-sm");
+    b.appendChild(section("Tour", el("p", { class: "meta" }, "Flies from place to place by itself, like a screensaver for the wall screen."),
+      el("div", { class: "wv-row-flex" }, which, every, tourBtn)));
+  }
+
+  // Camera: height, heading, tilt, spin.
+  let spinTimer = null;
+  function tabCamera(b) {
+    const altOut = el("b", {}, wvFmtAlt(S.cam.alt));
+    const alt = el("input", { type: "range", min: "0", max: "1000", value: String(wvAltToSlider(S.cam.alt)), "aria-label": "Height" });
+    alt.addEventListener("input", () => { altOut.textContent = wvFmtAlt(wvSliderToAlt(Number(alt.value))); });
+    alt.addEventListener("change", () => { S.cam.alt = wvSliderToAlt(Number(alt.value)); S.follow = null; apply("height " + wvFmtAlt(S.cam.alt)); renderTab(); });
+    const headOut = el("b", {}, `${S.cam.heading}° ${wvCompass(S.cam.heading)}`);
+    const head = el("input", { type: "range", min: "0", max: "359", value: String(S.cam.heading), "aria-label": "Heading" });
+    head.addEventListener("input", () => { headOut.textContent = `${head.value}° ${wvCompass(Number(head.value))}`; });
+    head.addEventListener("change", () => { S.cam.heading = Number(head.value); S.follow = null; apply("heading " + wvCompass(S.cam.heading)); renderTab(); });
+    const tiltOut = el("b", {}, S.cam.pitch + "°");
+    const tilt = el("input", { type: "range", min: "-90", max: "0", value: String(S.cam.pitch), "aria-label": "Tilt" });
+    tilt.addEventListener("input", () => { tiltOut.textContent = tilt.value + "°"; });
+    tilt.addEventListener("change", () => { S.cam.pitch = Number(tilt.value); S.follow = null; apply("tilt " + S.cam.pitch + "°"); renderTab(); });
+    const setCam = (patch, why) => { Object.assign(S.cam, patch); S.follow = null; apply(why); renderTab(); };
+    b.appendChild(section("Height", el("div", { class: "wv-slider" }, alt, altOut),
+      el("div", { class: "wv-chips" }, ...[["Street", 300], ["Rooftops", 1500], ["Town", 8000], ["City", 60000], ["Country", 1500000], ["Continent", 6000000], ["Whole Earth", 20000000]].map(([l, m]) => chip(l, false, () => setCam({ alt: m }, "height: " + l))),
+        chip("Zoom in", false, () => setCam({ alt: Math.max(WV_ALT_MIN, Math.round(S.cam.alt / 2.5)) }, "zoom in")),
+        chip("Zoom out", false, () => setCam({ alt: Math.min(WV_ALT_MAX, Math.round(S.cam.alt * 2.5)) }, "zoom out")))));
+    b.appendChild(section("Heading (which way the camera faces)", el("div", { class: "wv-slider" }, head, headOut),
+      el("div", { class: "wv-chips" }, ...[["North", 0], ["East", 90], ["South", 180], ["West", 270]].map(([l, h]) => chip(l, S.cam.heading === h, () => setCam({ heading: h }, "face " + l))),
+        chip("Turn left 45°", false, () => setCam({ heading: (S.cam.heading + 315) % 360 }, "turn left")),
+        chip("Turn right 45°", false, () => setCam({ heading: (S.cam.heading + 45) % 360 }, "turn right")))));
+    b.appendChild(section("Tilt", el("div", { class: "wv-slider" }, tilt, tiltOut),
+      el("div", { class: "wv-chips" }, ...[["Straight down", -90], ["Oblique 45°", -45], ["Low 25°", -25], ["Near horizon", -8]].map(([l, p]) => chip(l, S.cam.pitch === p, () => setCam({ pitch: p }, "tilt: " + l)))),
+      el("p", { class: "meta" }, "Tilting works best below about 100 km; from space the globe looks straight down anyway.")));
+    const spinBtn = button(spinTimer ? "Stop spinning" : "Spin around this spot", () => {
+      if (spinTimer) { clearInterval(spinTimer); spinTimer = null; log("Spin stopped"); renderTab(); return; }
+      if (S.cam.pitch < -70) S.cam.pitch = -35;
+      spinTimer = setInterval(() => { if (!document.body.contains(frame)) { clearInterval(spinTimer); spinTimer = null; return; } S.cam.heading = (S.cam.heading + 30) % 360; S.follow = null; send("spin " + wvCompass(S.cam.heading)); }, 3500);
+      log("Spin started"); renderTab();
+    }, spinTimer ? "btn-danger btn-sm" : "btn-primary btn-sm");
+    b.appendChild(section("Motion", el("div", { class: "wv-row-flex" }, spinBtn,
+      button("Reset camera", () => setCam({ name: "World", lat: 20, lon: 10, alt: 20000000, heading: 0, pitch: -90 }, "reset camera")),
+      button("Re-centre", () => { S.follow = null; S.street = null; apply("re-centre on " + (S.cam.name || "spot")); }, "btn-ghost btn-sm", "Fly back to the chosen spot")),
+      el("p", { class: "meta" }, "You can also drag inside the globe to rotate and scroll to zoom. Any change here flies the camera back to the spot chosen in Places or Camera.")));
+  }
+
+  // Look and base map.
+  function tabLook(b) {
+    b.appendChild(section("Look", el("div", { class: "wv-cards" }, ...WV_STYLES.map(([id, name, desc]) =>
+      el("button", { type: "button", class: "wv-card-btn wv-style-" + id + (S.style === id ? " on" : ""), onclick: () => { S.style = id; apply("look: " + name); renderTab(); } }, el("b", {}, name), el("small", {}, desc))))));
+    b.appendChild(section("Base map", el("div", { class: "wv-cards" }, ...WV_MAPS.map(([id, name, desc]) =>
+      el("button", { type: "button", class: "wv-card-btn" + (S.map === id ? " on" : ""), onclick: () => { S.map = id; apply("map: " + name); renderTab(); } }, el("b", {}, name), el("small", {}, desc)))),
+      el("p", { class: "meta" }, "A map that needs a missing key is reported in Activity; keys are set in the full app under Provider Settings.")));
+    const h = select([["compact", "Compact"], ["tall", "Tall"], ["fill", "Fill the screen"]], S.height, (v) => { S.height = v; localStorage.setItem("daru.wv.height", v); frame.className = "wv-frame wv-h-" + v; });
+    b.appendChild(section("Globe size on this page", h));
+  }
+
+  // Track: follow an aircraft or satellite, or open street-level photos.
+  function tabTrack(b) {
+    const kind = select(WV_FOLLOW_KINDS, (S.follow && S.follow.kind) || "satellite", () => syncCockpit());
+    const id = input({ placeholder: "25544 or a1b2c3", value: S.follow ? S.follow.id : "", maxlength: "16", spellcheck: "false" });
+    const cockpit = el("input", { type: "checkbox" });
+    cockpit.checked = !!(S.follow && S.follow.cockpit);
+    const cockpitLabel = el("label", { class: "wv-check" }, cockpit, " Cockpit view (ride inside the aircraft)");
+    const syncCockpit = () => { const air = kind.value !== "satellite"; cockpit.disabled = !air; if (!air) cockpit.checked = false; cockpitLabel.classList.toggle("off", !air); };
+    syncCockpit();
+    const follow = (k, i, why) => {
+      if (!/^[0-9A-Za-z~_-]{1,16}$/.test(i)) { toast("Use an ICAO hex address (6 characters, e.g. a1b2c3) or a NORAD number (e.g. 25544).", "error"); return; }
+      S.follow = { kind: k, id: i.toLowerCase(), cockpit: k !== "satellite" && cockpit.checked }; S.street = null;
+      apply(why || "follow " + i); renderTab();
+    };
+    b.appendChild(section("Follow something", S.follow ? el("div", { class: "notice" }, "Following " + camText() + ". The camera stays on it until you stop.") : null,
+      el("div", { class: "wv-grid2" }, field("What", kind), field("ID", id, "Aircraft: ICAO hex from its card in the full app. Satellite: NORAD number.")),
+      cockpitLabel,
+      el("div", { class: "wv-row-flex" }, button("Follow", () => follow(kind.value, id.value.trim()), "btn-primary btn-sm"),
+        S.follow ? button("Stop following", () => { S.follow = null; apply("stop following"); renderTab(); }, "btn-danger btn-sm") : null),
+      el("p", { class: "meta" }, "Well-known satellites:"),
+      el("div", { class: "wv-chips" }, ...WV_SATS.map(([n, norad]) => chip(n, S.follow && S.follow.id === norad, () => { kind.value = "satellite"; syncCockpit(); follow("satellite", norad, "follow " + n); }, "NORAD " + norad))),
+      el("p", { class: "meta" }, "The globe keeps looking for up to 20 seconds; an aircraft that is not transmitting cannot be followed.")));
+    const prov = select([["", "Any free source"], ...WV_STREET], (S.street && S.street.provider) || "", () => {});
+    const where = select([["look", "Where the camera looks"], ["here", "At these coordinates"]], S.street && S.street.lat != null ? "here" : "look", () => syncWhere());
+    const slat = input({ inputmode: "decimal", placeholder: "Latitude", value: S.street && S.street.lat != null ? String(S.street.lat) : String(S.cam.lat) });
+    const slon = input({ inputmode: "decimal", placeholder: "Longitude", value: S.street && S.street.lon != null ? String(S.street.lon) : String(S.cam.lon) });
+    const coords = el("div", { class: "wv-grid2" }, field("Latitude", slat), field("Longitude", slon));
+    const syncWhere = () => { coords.hidden = where.value !== "here"; };
+    syncWhere();
+    b.appendChild(section("Street-level photos", el("p", { class: "meta" }, "Opens the nearest street photo. Zoom into a street first (Camera: Street or Rooftops) for best results."),
+      el("div", { class: "wv-grid2" }, field("Source", prov), field("Where", where)), coords,
+      el("div", { class: "wv-row-flex" },
+        button("Open photos", () => {
+          let la = null, lo = null;
+          if (where.value === "here") { la = num(slat.value); lo = num(slon.value); if (la == null || lo == null) { toast("Enter the coordinates for the photos.", "error"); return; } }
+          S.street = { provider: prov.value || null, lat: la, lon: lo }; S.follow = null;
+          if (prov.value === "google") S.map = "photoreal";
+          if (S.cam.alt > 20000) S.cam.alt = 1500;
+          apply("street photos"); renderTab();
+        }, "btn-primary btn-sm"),
+        S.street ? button("Close photos", () => { S.street = null; S.layers.delete("street-level"); apply("close street photos"); renderTab(); }, "btn-danger btn-sm") : null)));
+  }
+
+  // Marks: pins, labels, areas, arrows and routes drawn on the globe.
+  function tabMarks(b) {
+    const used = el("p", { class: "meta" });
+    const type = select(WV_MARK_TYPES, localStorage.getItem("daru.wv.marktype") || "pin", (v) => { localStorage.setItem("daru.wv.marktype", v); syncType(); });
+    const color = select(WV_COLORS, "primary", () => {});
+    const label = input({ maxlength: "120", placeholder: "Text shown with the mark" });
+    const target = input({ maxlength: "200", placeholder: "A place name, e.g. Eiffel Tower or Bangladesh" });
+    const la = input({ inputmode: "decimal", placeholder: "Latitude" }), lo = input({ inputmode: "decimal", placeholder: "Longitude" });
+    const tla = input({ inputmode: "decimal", placeholder: "To latitude" }), tlo = input({ inputmode: "decimal", placeholder: "To longitude" });
+    const pts = el("textarea", { rows: "4", placeholder: "One point per line: latitude, longitude (2 to 12 points)" });
+    const where = el("div", {}, field("Place name", target, "Or leave empty and give coordinates."), el("div", { class: "wv-grid2" }, field("Latitude", la), field("Longitude", lo)),
+      button("Use the camera's spot", () => { la.value = String(S.cam.lat); lo.value = String(S.cam.lon); }));
+    const to = el("div", { class: "wv-grid2" }, field("To latitude", tla), field("To longitude", tlo));
+    const route = field("Points", pts);
+    const syncType = () => {
+      const t = type.value;
+      target.parentNode.hidden = t === "arrow" || t === "route";
+      where.hidden = t === "route"; to.hidden = t !== "arrow"; route.hidden = t !== "route";
+    };
+    syncType();
+    const add = () => {
+      if (S.marks.length >= WV_MAX_MARKS) { toast("The globe draws at most 24 marks. Remove one first.", "error"); return; }
+      const t = type.value, m = { type: t, color: color.value };
+      if (label.value.trim()) m.label = label.value.trim().slice(0, 120);
+      if (t === "route") {
+        const list = pts.value.split("\n").map((l) => l.match(/(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)/)).filter(Boolean).map((x) => ({ latitude: Number(x[1]), longitude: Number(x[2]) }));
+        if (list.length < 2 || list.length > 12) { toast("A route needs 2 to 12 points.", "error"); return; }
+        m.points = list;
+      } else {
+        const a = num(la.value), o = num(lo.value);
+        if (t !== "arrow" && target.value.trim() && (a == null || o == null)) m.target = target.value.trim().slice(0, 200);
+        else if (a != null && o != null && Math.abs(a) <= 90 && Math.abs(o) <= 180) { m.latitude = a; m.longitude = o; }
+        else { toast("Give a place name or valid coordinates.", "error"); return; }
+        if (t === "arrow") {
+          const ta = num(tla.value), tl = num(tlo.value);
+          if (ta == null || tl == null || Math.abs(ta) > 90 || Math.abs(tl) > 180) { toast("An arrow needs a start and an end point.", "error"); return; }
+          m.toLatitude = ta; m.toLongitude = tl;
+        }
+      }
+      S.marks.push(m); apply("add " + t); renderTab();
+    };
+    b.appendChild(section("Draw a mark", el("div", { class: "wv-grid2" }, field("Kind", type), field("Colour", color)), field("Label", label), where, to, route,
+      el("div", { class: "wv-row-flex" }, button("Add to the globe", add, "btn-primary btn-sm"))));
+    const netCount = netMarks().length;
+    used.textContent = `${S.marks.length} of ${WV_MAX_MARKS} marks used by you${conn.show ? `, ${netCount} by My network (it uses what is left)` : ""}.`;
+    const list = el("div", { class: "wv-mark-list" });
+    S.marks.forEach((m, i) => {
+      const where = m.points ? `${m.points.length} points` : m.target ? m.target : `${m.latitude}, ${m.longitude}` + (m.toLatitude != null ? ` → ${m.toLatitude}, ${m.toLongitude}` : "");
+      list.appendChild(el("div", { class: "wv-mark" }, el("span", { class: "wv-swatch wv-c-" + (m.color || "primary") }),
+        el("span", {}, el("b", {}, (WV_MARK_TYPES.find((x) => x[0] === m.type) || [, m.type])[1]), " ", m.label || "", el("small", { class: "meta" }, " " + where)),
+        button("Fly", () => { const la = m.latitude ?? (m.points && m.points[0].latitude), lo = m.longitude ?? (m.points && m.points[0].longitude); if (la == null) { toast("This mark is placed by name; the globe frames it when drawn.", "info"); return; } goPlace([m.label || "mark", la, lo, Math.min(S.cam.alt, 300000)]); }),
+        button("Remove", () => { S.marks.splice(i, 1); apply("remove mark"); renderTab(); }, "btn-ghost btn-sm")));
+    });
+    b.appendChild(section("Your marks", used, S.marks.length ? list : el("div", { class: "empty" }, "No marks yet."),
+      S.marks.length ? button("Remove all", () => { S.marks = []; apply("clear marks"); renderTab(); }, "btn-danger btn-sm") : null));
+  }
+
+  // My network: where this network connects, drawn on the globe.
+  function tabNetwork(b) {
+    const d = conn.data || {}, pts = d.points || [];
+    const check = (label, on, onchange, hint) => { const c = el("input", { type: "checkbox" }); c.checked = on; c.addEventListener("change", () => onchange(c.checked)); return el("label", { class: "wv-check" }, c, " " + label, hint ? el("small", { class: "meta" }, " " + hint) : null); };
+    const home = myLocation();
+    const max = el("input", { type: "range", min: "0", max: "24", value: String(S.net.max), "aria-label": "Most marks" });
+    const maxOut = el("b", {}, String(S.net.max));
+    max.addEventListener("input", () => { maxOut.textContent = max.value; });
+    max.addEventListener("change", () => { S.net.max = Number(max.value); apply("network marks: " + S.net.max); });
+    b.appendChild(section("On the globe",
+      check("Show where my network connects", conn.show, (v) => { conn.show = v; localStorage.setItem("daru.wv.conn", v ? "1" : "0"); apply(v ? "show my network" : "hide my network"); }),
+      check("Only addresses on a blocklist", S.net.onlyBad, (v) => { S.net.onlyBad = v; apply(v ? "network: blocklisted only" : "network: all"); }, "(red marks)"),
+      check("Draw arrows from home", S.net.arrows, (v) => { S.net.arrows = v; apply(v ? "network arrows on" : "network arrows off"); }, home ? "" : "(set home first)"),
+      field("Most marks for my network", el("div", { class: "wv-slider" }, max, maxOut), "The globe draws 24 marks in all; your own marks come first.")));
+    const hl = input({ inputmode: "decimal", placeholder: "Latitude", value: home ? String(home.lat) : "" });
+    const ho = input({ inputmode: "decimal", placeholder: "Longitude", value: home ? String(home.lon) : "" });
+    b.appendChild(section("Home", el("p", { class: "meta" }, home ? `Home is set to ${home.lat}, ${home.lon} (saved in this browser only).` : "Home is not set. Arrows start from home."),
+      el("div", { class: "wv-grid2" }, field("Latitude", hl), field("Longitude", ho)),
+      el("div", { class: "wv-row-flex" },
+        button("Save home", () => { const a = num(hl.value), o = num(ho.value); if (a == null || o == null || Math.abs(a) > 90 || Math.abs(o) > 180) { toast("Enter valid coordinates.", "error"); return; } localStorage.setItem("daru.wv.home", JSON.stringify({ lat: Math.round(a * 100) / 100, lon: Math.round(o * 100) / 100 })); apply("home set"); renderTab(); }, "btn-primary btn-sm"),
+        button("Use this device", () => {
+          if (!navigator.geolocation) { toast("This browser cannot share its location.", "error"); return; }
+          navigator.geolocation.getCurrentPosition((pos) => { localStorage.setItem("daru.wv.home", JSON.stringify({ lat: Math.round(pos.coords.latitude * 100) / 100, lon: Math.round(pos.coords.longitude * 100) / 100 })); apply("home set"); renderTab(); },
+            (err) => toast("Location not shared: " + err.message, "error"), { timeout: 15000 });
+        }),
+        home ? button("Fly home", () => goPlace(["Home", home.lat, home.lon, 40000])) : null,
+        home ? button("Forget home", () => { localStorage.removeItem("daru.wv.home"); apply("home cleared"); renderTab(); }, "btn-ghost btn-sm") : null)));
+    const period = select([["60", "Last hour"], ["360", "Last 6 hours"], ["1440", "Last 24 hours"], ["10080", "Last 7 days"]], String(conn.minutes), (v) => { conn.minutes = Number(v); localStorage.setItem("daru.wv.minutes", v); refreshConn().then(() => tab === "network" && renderTab()); });
+    const bad = pts.filter((p) => p.bad && p.bad.length);
+    const byCountry = new Map();
+    for (const p of pts) { if (!p.place || !(p.place.lat || p.place.lon)) continue; const k = p.place.country || p.place.iso || "Unknown"; const g = byCountry.get(k) || { n: 0, p }; g.n += p.count || 1; byCountry.set(k, g); }
+    const top = [...byCountry.entries()].sort((a, b2) => b2[1].n - a[1].n).slice(0, 12);
+    b.appendChild(section("What it found", el("div", { class: "wv-row-flex" }, period, button("Refresh", () => refreshConn().then(() => tab === "network" && renderTab()))),
+      el("p", { class: "meta" }, `${pts.length} outside addresses, ${byCountry.size} countries, ${bad.length} on a blocklist.`),
+      bad.length ? el("div", { class: "wv-chips" }, ...bad.slice(0, 10).map((p) => chip("⚠ " + p.ip + (p.place.city ? " · " + p.place.city : ""), false, () => goPlace([p.ip, p.place.lat, p.place.lon, 400000]), "On " + p.bad.join(", ")))) : null,
+      top.length ? el("div", { class: "wv-chips" }, ...top.map(([c, g]) => chip(`${c} ${fmtNum(g.n)}`, false, () => goPlace([c, g.p.place.lat, g.p.place.lon, 2500000]), "Fly there"))) : el("div", { class: "empty" }, "No placed connections yet."),
+      el("p", { class: "meta" }, "The full table is below the globe.")));
+  }
+
+  // Saved views, export and import, links to the full app.
+  const snapshot = () => ({ cam: { ...S.cam }, layers: [...S.layers], style: S.style, map: S.map, marks: S.marks.map((m) => ({ ...m })), follow: S.follow, street: S.street, conn: conn.show });
+  const restore = (v) => {
+    if (v.cam) S.cam = Object.assign({ name: "Saved", lat: 20, lon: 10, alt: 20000000, heading: 0, pitch: -90 }, v.cam);
+    S.layers = new Set((v.layers || []).filter((id) => WV_LAYER_INFO.has(id)));
+    S.style = WV_STYLES.some((s) => s[0] === v.style) ? v.style : "normal";
+    S.map = WV_MAPS.some((m) => m[0] === v.map) ? v.map : "";
+    S.marks = Array.isArray(v.marks) ? v.marks.filter((m) => m && m.type).slice(0, WV_MAX_MARKS) : [];
+    S.follow = v.follow && v.follow.kind ? v.follow : null; S.street = v.follow ? null : v.street || null;
+    if (typeof v.conn === "boolean") { conn.show = v.conn; localStorage.setItem("daru.wv.conn", v.conn ? "1" : "0"); }
+  };
+  const fullAppLink = () => {
+    const p = new URLSearchParams({ v: "2", lat: S.cam.lat.toFixed(4), lon: S.cam.lon.toFixed(4), alt: String(Math.round(S.cam.alt)), heading: String(S.cam.heading), pitch: String(S.cam.pitch), roll: "0", style: WV_STYLE_URL[S.style] || "normal" });
+    if (S.map) p.set("map", S.map);
+    return fullURL.replace(/#.*$/, "") + "#" + p.toString();
+  };
+  function tabSaved(b) {
+    const name = input({ placeholder: "Name this view, e.g. Gulf shipping", maxlength: "60" });
+    b.appendChild(section("Save this view", el("p", { class: "meta" }, "Saves layers, look, map, camera, marks and what is followed, in this browser."),
+      el("div", { class: "wv-row-flex" }, name, button("Save", () => {
+        const n = name.value.trim() || camText();
+        S.saved = S.saved.filter((s) => s.name !== n); S.saved.unshift({ name: n, at: new Date().toISOString(), view: snapshot() }); S.saved = S.saved.slice(0, 50);
+        persist(); log("Saved view: " + n, "ok"); renderTab();
+      }, "btn-primary btn-sm"))));
+    const list = el("div", { class: "wv-mark-list" });
+    S.saved.forEach((s, i) => list.appendChild(el("div", { class: "wv-mark" },
+      el("span", {}, el("b", {}, s.name), el("small", { class: "meta" }, " " + (s.view.layers || []).length + " layers · " + timeAgo(s.at))),
+      button("Load", () => { restore(s.view); apply("load " + s.name); renderTab(); }, "btn-primary btn-sm"),
+      button("Delete", () => { S.saved.splice(i, 1); persist(); renderTab(); }))));
+    const file = el("input", { type: "file", accept: "application/json,.json", hidden: "" });
+    file.addEventListener("change", async () => {
+      try {
+        const data = JSON.parse(await file.files[0].text());
+        const views = Array.isArray(data.saved) ? data.saved : Array.isArray(data) ? data : [];
+        const ok = views.filter((s) => s && typeof s.name === "string" && s.view && typeof s.view === "object");
+        S.saved = [...ok, ...S.saved].slice(0, 50); persist(); toast(`Imported ${ok.length} view${ok.length === 1 ? "" : "s"}.`, "info"); renderTab();
+      } catch (ex) { toast("That file is not a Daru world view export.", "error"); }
+    });
+    b.appendChild(section("Saved views (" + S.saved.length + ")", S.saved.length ? list : el("div", { class: "empty" }, "Nothing saved yet."),
+      el("div", { class: "wv-row-flex" },
+        button("Export", () => { const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify({ kind: "daru-worldview", saved: S.saved }, null, 2)], { type: "application/json" })), download: "daru-world-views.json" }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }),
+        button("Import", () => file.click()), file)));
+    b.appendChild(section("Share and reset",
+      el("div", { class: "wv-row-flex" },
+        el("a", { class: "btn-ghost btn-sm", href: fullAppLink(), target: "_blank", rel: "noopener" }, "Open this view in the full app"),
+        button("Copy full-app link", () => copyText(fullAppLink())),
+        button("Reset everything", () => { if (!confirm("Reset layers, look, map, camera and marks to the defaults? Saved views are kept.")) return; restore({ layers: ["flights", "satellites"], style: "normal", map: "", marks: [] }); S.cam = { name: "World", lat: 20, lon: 10, alt: 20000000, heading: 0, pitch: -90 }; apply("reset"); renderTab(); }, "btn-danger btn-sm")),
+      el("p", { class: "meta" }, "Full-app links carry the camera, look and map. They open only for people signed in to Daru.")));
+  }
+
+  function tabActivity(b) {
+    b.appendChild(section("What the globe did", el("p", { class: "meta" }, "Each change is sent to the globe, which says what worked. Layers or maps that need a key show up here."),
+      logBox, button("Clear", () => { logBox.innerHTML = ""; })));
+  }
+
+  // --- page layout ---
+  const reload = () => { ready = false; setStatus("busy", "Reloading the globe..."); frame.src = new URL("?embed=1", base).toString(); log("Globe reloaded"); };
+  const toolbar = el("div", { class: "wv-toolbar" },
+    el("div", { class: "wv-status" }, dot, statusText),
+    el("div", { class: "wv-actions" },
+      button("Reload globe", reload),
+      button("Full screen", () => frame.requestFullscreen && frame.requestFullscreen()),
+      el("a", { class: "btn-ghost btn-sm", href: fullURL, target: "_blank", rel: "noopener", onclick: (e) => { e.currentTarget.href = fullAppLink(); } }, "Open the full app")));
+  const side = el("aside", { class: "wv-side card" }, tabBar, tabBody);
+  const main = el("div", { class: "wv-main" }, toolbar, summary, frame);
+  view.appendChild(el("div", { class: "wv-layout" }, main, side));
   view.appendChild(connBox);
+  drawSummary();
+  renderTab();
   refreshConn();
-  view.appendChild(el("p", { class: "meta" }, "Inside Daru the globe runs in its clean view. The full app (new tab) adds search, voice questions, cockpit view, recent satellite imagery, the SDR tools and its settings, including the API keys some layers need. Data comes from public sources; some layers are estimates, and the app says so."));
+  view.appendChild(el("p", { class: "meta" }, "Inside Daru the globe runs in its clean view, steered from the panel. The full app (new tab) adds search, voice questions, item cards, nearby contacts, the scene director, recent satellite imagery, the SDR tools and its settings, including the API keys some layers need. Data comes from public sources; some layers are estimates, and the app says so."));
 }
 
 // ===================== REPORT =====================
@@ -1625,7 +2189,7 @@ function myLocation() {
 
 // connectionAnnotations turns the busiest and the bad destinations into
 // globe marks: red for blocklisted, cyan for the rest, arrows from home.
-function connectionAnnotations(points, home) {
+function connectionAnnotations(points, home, opts = {}) {
   const placed = points.filter((p) => p.place && (p.place.lat || p.place.lon));
   const bad = placed.filter((p) => p.bad && p.bad.length);
   const rest = placed.filter((p) => !(p.bad && p.bad.length));
@@ -1639,7 +2203,8 @@ function connectionAnnotations(points, home) {
   }
   const groups = [...byCity.values()].sort((a, b) => b.count - a.count);
   const out = [];
-  const budget = home ? 23 : 24;
+  const budget = Math.max(0, Math.min(24, opts.max ?? 24));
+  if (!budget) return [];
   if (home) out.push({ type: "pin", latitude: home.lat, longitude: home.lon, label: "Home", color: "green" });
   for (const p of bad) {
     if (out.length >= budget) break;
@@ -1647,7 +2212,7 @@ function connectionAnnotations(points, home) {
     out.push(home ? { type: "arrow", latitude: home.lat, longitude: home.lon, toLatitude: p.place.lat, toLongitude: p.place.lon, label, color: "red" }
       : { type: "pin", latitude: p.place.lat, longitude: p.place.lon, label, color: "red" });
   }
-  for (const g of groups) {
+  for (const g of opts.onlyBad ? [] : groups) {
     if (out.length >= budget) break;
     const progs = [...g.programs].slice(0, 2).join(", ");
     const label = `${g.place.city || g.place.country || "?"}${g.place.iso ? ", " + g.place.iso : ""}: ${g.ips.length} address${g.ips.length > 1 ? "es" : ""}${progs ? " (" + progs + ")" : ""}`.slice(0, 120);
