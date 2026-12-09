@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -19,7 +20,14 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		frameSrc, perms := "", "camera=(), microphone=(), geolocation=()"
-		if o := worldViewOrigins(s.WorldViewURL); len(o) > 0 {
+		o := worldViewOrigins(s.WorldViewURL)
+		if s.gev != nil {
+			o = append(o, "https://"+s.WorldViewHost, "http://"+s.WorldViewHost)
+			if _, port, err := net.SplitHostPort(r.Host); err == nil && port != "" {
+				o = append(o, "https://"+s.WorldViewHost+":"+port, "http://"+s.WorldViewHost+":"+port)
+			}
+		}
+		if len(o) > 0 {
 			// The world view page embeds God's Eye View; it may use the
 			// microphone (voice questions) and location when the user allows.
 			q := `"` + strings.Join(o, `" "`) + `"`

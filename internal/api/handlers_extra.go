@@ -32,6 +32,7 @@ func (s *Server) registerExtra(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/assets/changes", s.authed(auth.RoleUser, s.handleAssetChanges))
 	mux.HandleFunc("POST /api/recon/scans/{id}/stop", s.authed(auth.RolePower, s.handleStopScan))
 	mux.HandleFunc("GET /api/worldview", s.authed(auth.RoleUser, s.handleWorldView))
+	mux.HandleFunc("POST /api/worldview/ticket", s.authed(auth.RoleUser, s.handleWorldViewTicket))
 }
 
 // --- notifications ---
@@ -355,7 +356,7 @@ func sweptNetworks(connector, target string) []*net.IPNet {
 // --- world view (God's Eye View) ---
 
 func (s *Server) handleWorldView(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"configured": s.WorldViewURL != "", "url": s.WorldViewURL}
+	out := map[string]any{"configured": s.WorldViewURL != "", "url": s.WorldViewURL, "gateway": s.gev != nil}
 	if s.WorldViewURL != "" {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()

@@ -550,6 +550,9 @@ func serve(log *slog.Logger) {
 	} else {
 		srv.WorldViewURL = "http://127.0.0.1:4173/"
 	}
+	// A hostname pointing at Daru that serves the globe to other computers,
+	// behind Daru's login (empty: the globe works on this computer only).
+	srv.WorldViewHost = strings.ToLower(strings.TrimSpace(os.Getenv("DARU_WORLDVIEW_HOST")))
 
 	// Syslog receiver (off unless an address is set).
 	if udp, tcp := os.Getenv("DARU_SYSLOG_UDP"), os.Getenv("DARU_SYSLOG_TCP"); udp != "" || tcp != "" {

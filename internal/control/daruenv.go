@@ -31,6 +31,7 @@ var DaruSettings = []EnvSetting{
 	es("Features", "DARU_AGENTS", "AI agents and the model gateway", "bool", "1", ""),
 	es("Features", "DARU_AGENTS_WORKSPACE", "Agents' working folder", "text", "", "Empty means ~/agents-workspace."),
 	es("Features", "DARU_WORLDVIEW_URL", "Globe address", "text", "http://127.0.0.1:4173/", "Empty hides the World view page."),
+	es("Features", "DARU_WORLDVIEW_HOST", "Globe hostname for other computers", "text", "", "A hostname that points at Daru (e.g. through a tunnel) under the same domain as Daru's own address, such as globe.example.org next to daru.example.org. Daru serves the globe there behind its login. Empty keeps the globe on this computer only."),
 	es("Features", "DARU_GEOIP_DB", "Location database", "text", "", "Empty means ~/.daru/geoip/dbip-city-lite.mmdb."),
 	es("Network DNS", "DARU_DNS_LISTEN", "DNS server address", "text", "", "For example 0.0.0.0:5354. Devices that use it show up in Live traffic with the sites they visit. Empty is off."),
 	es("Network DNS", "DARU_DNS_UPSTREAM", "Forward lookups to", "text", "", "Empty uses this computer's own resolver. For example 1.1.1.1 or 9.9.9.9."),
