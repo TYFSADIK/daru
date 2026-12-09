@@ -1544,41 +1544,173 @@ const WV_MAPS = [
 // [name, lat, lon, height in meters, heading, tilt]
 const WV_PLACE_GROUPS = [
   ["Regions", [
-    ["World", 20, 10, 20000000], ["North America", 40, -100, 7000000], ["South America", -18, -60, 7000000],
-    ["Europe", 50, 12, 5000000], ["Middle East", 28, 45, 4500000], ["Africa", 3, 20, 8000000],
-    ["South Asia", 22, 82, 5000000], ["East Asia", 32, 120, 5500000], ["Southeast Asia", 8, 110, 5000000],
-    ["Oceania", -25, 140, 6500000], ["Arctic", 80, 0, 6000000], ["Antarctica", -82, 0, 7000000],
-    ["Atlantic", 30, -40, 9000000], ["Pacific", 5, -160, 12000000], ["Indian Ocean", -15, 75, 9000000],
+    ["World", 20, 10, 20000000], ["North America", 40, -100, 7000000], ["Central America", 14, -87, 2500000], ["Caribbean", 17, -70, 2500000],
+    ["South America", -18, -60, 7000000], ["Amazon basin", -4, -62, 3000000], ["Andes", -18, -68, 3500000],
+    ["Europe", 50, 12, 5000000], ["Scandinavia", 63, 15, 2500000], ["British Isles", 54, -4, 1500000], ["Balkans", 43, 21, 1500000],
+    ["Mediterranean", 37, 15, 3500000], ["Eastern Europe", 50, 28, 2500000], ["Caucasus", 42, 44.5, 1200000],
+    ["Middle East", 28, 45, 4500000], ["Persian Gulf", 27, 51, 1500000], ["Levant", 33, 36, 800000], ["Arabian Peninsula", 22, 46, 3000000],
+    ["Central Asia", 43, 65, 3500000], ["Siberia", 62, 100, 6000000], ["Himalaya", 29, 84, 2000000], ["South Asia", 22, 82, 5000000],
+    ["East Asia", 32, 120, 5500000], ["Korean Peninsula", 37.5, 127.5, 1200000], ["Japan", 36.5, 138, 2200000],
+    ["Southeast Asia", 8, 110, 5000000], ["Indonesia", -2, 118, 4000000], ["Philippines", 12, 122, 2000000],
+    ["Africa", 3, 20, 8000000], ["North Africa", 28, 10, 4000000], ["Sahel", 15, 5, 4000000], ["West Africa", 10, -5, 3000000],
+    ["Horn of Africa", 8, 45, 2500000], ["East Africa", -2, 36, 2500000], ["Southern Africa", -25, 25, 3500000],
+    ["Oceania", -25, 140, 6500000], ["New Zealand", -41, 173, 1800000], ["Pacific Islands", -10, 170, 6000000],
+    ["Arctic", 80, 0, 6000000], ["Greenland", 72, -40, 3500000], ["Antarctica", -82, 0, 7000000],
+    ["Atlantic", 30, -40, 9000000], ["Pacific", 5, -160, 12000000], ["Indian Ocean", -15, 75, 9000000], ["Southern Ocean", -60, 90, 9000000],
   ]],
-  ["Cities", [
-    ["New York", 40.713, -74.006, 60000], ["Washington", 38.895, -77.036, 50000], ["Los Angeles", 34.052, -118.244, 80000],
-    ["San Francisco", 37.775, -122.419, 50000], ["Chicago", 41.878, -87.63, 60000], ["Toronto", 43.653, -79.383, 60000],
-    ["Mexico City", 19.433, -99.133, 80000], ["São Paulo", -23.55, -46.633, 80000], ["Buenos Aires", -34.604, -58.382, 70000],
-    ["London", 51.507, -0.128, 60000], ["Paris", 48.857, 2.352, 50000], ["Berlin", 52.52, 13.405, 50000],
-    ["Madrid", 40.417, -3.704, 50000], ["Rome", 41.903, 12.496, 50000], ["Moscow", 55.756, 37.617, 70000],
-    ["Kyiv", 50.45, 30.523, 60000], ["Istanbul", 41.008, 28.978, 70000], ["Cairo", 30.044, 31.236, 70000],
-    ["Lagos", 6.524, 3.379, 70000], ["Nairobi", -1.286, 36.817, 60000], ["Johannesburg", -26.204, 28.047, 70000],
-    ["Dubai", 25.205, 55.271, 60000], ["Riyadh", 24.713, 46.675, 70000], ["Tehran", 35.689, 51.389, 70000],
-    ["Tel Aviv", 32.085, 34.782, 50000], ["Karachi", 24.861, 67.01, 70000], ["Delhi", 28.614, 77.209, 70000],
-    ["Mumbai", 19.076, 72.878, 70000], ["Dhaka", 23.81, 90.41, 60000], ["Bangkok", 13.756, 100.502, 60000],
-    ["Singapore", 1.352, 103.82, 50000], ["Jakarta", -6.208, 106.846, 70000], ["Hong Kong", 22.32, 114.17, 50000],
-    ["Shanghai", 31.23, 121.474, 70000], ["Beijing", 39.904, 116.407, 70000], ["Seoul", 37.567, 126.978, 60000],
-    ["Tokyo", 35.68, 139.76, 60000], ["Sydney", -33.869, 151.209, 60000],
+  ["Cities: Americas", [
+    ["New York", 40.713, -74.006, 60000], ["Washington", 38.895, -77.036, 50000], ["Boston", 42.36, -71.058, 50000],
+    ["Philadelphia", 39.953, -75.165, 50000], ["Atlanta", 33.749, -84.388, 60000], ["Miami", 25.762, -80.192, 60000],
+    ["Chicago", 41.878, -87.63, 60000], ["Detroit", 42.331, -83.046, 60000], ["Houston", 29.76, -95.37, 70000],
+    ["Dallas", 32.777, -96.797, 70000], ["Austin", 30.267, -97.743, 50000], ["Denver", 39.739, -104.99, 60000],
+    ["Phoenix", 33.448, -112.074, 70000], ["Las Vegas", 36.17, -115.14, 50000], ["Los Angeles", 34.052, -118.244, 80000],
+    ["San Diego", 32.716, -117.161, 50000], ["San Francisco", 37.775, -122.419, 50000], ["Seattle", 47.606, -122.332, 50000],
+    ["Honolulu", 21.307, -157.858, 40000], ["Anchorage", 61.218, -149.9, 50000],
+    ["Toronto", 43.653, -79.383, 60000], ["Montreal", 45.502, -73.567, 50000], ["Vancouver", 49.283, -123.121, 50000],
+    ["Ottawa", 45.421, -75.697, 40000], ["Calgary", 51.045, -114.057, 50000],
+    ["Mexico City", 19.433, -99.133, 80000], ["Guadalajara", 20.659, -103.349, 60000], ["Monterrey", 25.686, -100.316, 60000],
+    ["Havana", 23.113, -82.366, 40000], ["Panama City", 8.983, -79.517, 40000], ["Guatemala City", 14.634, -90.507, 40000],
+    ["Bogotá", 4.711, -74.072, 60000], ["Caracas", 10.481, -66.904, 50000], ["Lima", -12.046, -77.043, 60000],
+    ["Quito", -0.181, -78.468, 40000], ["Santiago", -33.449, -70.669, 60000], ["Buenos Aires", -34.604, -58.382, 70000],
+    ["Montevideo", -34.901, -56.164, 40000], ["São Paulo", -23.55, -46.633, 80000], ["Rio de Janeiro", -22.907, -43.173, 60000],
+    ["Brasília", -15.794, -47.882, 50000], ["La Paz", -16.5, -68.15, 40000],
+  ]],
+  ["Cities: Europe", [
+    ["London", 51.507, -0.128, 60000], ["Manchester", 53.481, -2.243, 40000], ["Edinburgh", 55.953, -3.188, 30000],
+    ["Dublin", 53.35, -6.26, 40000], ["Paris", 48.857, 2.352, 50000], ["Marseille", 43.296, 5.37, 40000],
+    ["Brussels", 50.85, 4.352, 40000], ["Amsterdam", 52.368, 4.904, 40000], ["Berlin", 52.52, 13.405, 50000],
+    ["Hamburg", 53.551, 9.994, 40000], ["Munich", 48.135, 11.582, 40000], ["Frankfurt", 50.11, 8.682, 40000],
+    ["Zurich", 47.377, 8.541, 30000], ["Geneva", 46.204, 6.143, 30000], ["Vienna", 48.208, 16.373, 40000],
+    ["Prague", 50.075, 14.438, 40000], ["Warsaw", 52.23, 21.012, 50000], ["Budapest", 47.498, 19.04, 40000],
+    ["Copenhagen", 55.676, 12.568, 40000], ["Stockholm", 59.329, 18.069, 40000], ["Oslo", 59.914, 10.752, 40000],
+    ["Helsinki", 60.17, 24.938, 40000], ["Reykjavík", 64.147, -21.942, 30000], ["Madrid", 40.417, -3.704, 50000],
+    ["Barcelona", 41.385, 2.173, 40000], ["Lisbon", 38.722, -9.139, 40000], ["Rome", 41.903, 12.496, 50000],
+    ["Milan", 45.464, 9.19, 40000], ["Naples", 40.852, 14.268, 40000], ["Athens", 37.984, 23.728, 50000],
+    ["Bucharest", 44.427, 26.103, 40000], ["Sofia", 42.698, 23.322, 40000], ["Belgrade", 44.787, 20.457, 40000],
+    ["Kyiv", 50.45, 30.523, 60000], ["Odesa", 46.482, 30.723, 40000], ["Kharkiv", 49.994, 36.231, 40000],
+    ["Minsk", 53.904, 27.562, 40000], ["Vilnius", 54.687, 25.28, 30000], ["Riga", 56.95, 24.105, 30000],
+    ["Tallinn", 59.437, 24.754, 30000], ["Moscow", 55.756, 37.617, 70000], ["St Petersburg", 59.939, 30.316, 50000],
+    ["Istanbul", 41.008, 28.978, 70000], ["Ankara", 39.934, 32.86, 50000],
+  ]],
+  ["Cities: Middle East & Africa", [
+    ["Dubai", 25.205, 55.271, 60000], ["Abu Dhabi", 24.454, 54.377, 50000], ["Doha", 25.286, 51.533, 40000],
+    ["Manama", 26.228, 50.586, 30000], ["Kuwait City", 29.376, 47.977, 40000], ["Riyadh", 24.713, 46.675, 70000],
+    ["Jeddah", 21.543, 39.173, 50000], ["Muscat", 23.588, 58.383, 40000], ["Sana'a", 15.369, 44.191, 40000],
+    ["Baghdad", 33.315, 44.366, 50000], ["Tehran", 35.689, 51.389, 70000], ["Damascus", 33.513, 36.276, 40000],
+    ["Beirut", 33.894, 35.502, 30000], ["Amman", 31.954, 35.911, 40000], ["Jerusalem", 31.778, 35.235, 30000],
+    ["Tel Aviv", 32.085, 34.782, 50000], ["Baku", 40.409, 49.867, 40000], ["Tbilisi", 41.716, 44.783, 30000], ["Yerevan", 40.18, 44.513, 30000],
+    ["Cairo", 30.044, 31.236, 70000], ["Alexandria", 31.2, 29.918, 50000], ["Tripoli", 32.887, 13.191, 40000],
+    ["Tunis", 36.806, 10.181, 40000], ["Algiers", 36.754, 3.059, 40000], ["Casablanca", 33.573, -7.589, 50000],
+    ["Khartoum", 15.501, 32.56, 50000], ["Addis Ababa", 9.03, 38.74, 50000], ["Djibouti", 11.589, 43.145, 30000],
+    ["Mogadishu", 2.047, 45.318, 40000], ["Nairobi", -1.286, 36.817, 60000], ["Kampala", 0.347, 32.582, 40000],
+    ["Kigali", -1.944, 30.062, 30000], ["Dar es Salaam", -6.792, 39.208, 50000], ["Kinshasa", -4.441, 15.266, 60000],
+    ["Luanda", -8.839, 13.289, 50000], ["Lagos", 6.524, 3.379, 70000], ["Abuja", 9.076, 7.399, 40000],
+    ["Accra", 5.604, -0.187, 40000], ["Dakar", 14.716, -17.467, 40000], ["Abidjan", 5.36, -4.008, 50000],
+    ["Bamako", 12.639, -8.003, 40000], ["Johannesburg", -26.204, 28.047, 70000], ["Cape Town", -33.925, 18.424, 50000],
+    ["Durban", -29.858, 31.03, 40000], ["Harare", -17.825, 31.033, 40000], ["Antananarivo", -18.88, 47.508, 40000],
+  ]],
+  ["Cities: Asia & Oceania", [
+    ["Karachi", 24.861, 67.01, 70000], ["Lahore", 31.55, 74.343, 60000], ["Islamabad", 33.684, 73.048, 40000],
+    ["Kabul", 34.555, 69.207, 40000], ["Tashkent", 41.299, 69.24, 40000], ["Almaty", 43.238, 76.946, 40000],
+    ["Astana", 51.169, 71.449, 40000], ["Delhi", 28.614, 77.209, 70000], ["Mumbai", 19.076, 72.878, 70000],
+    ["Bengaluru", 12.972, 77.595, 60000], ["Chennai", 13.083, 80.271, 60000], ["Hyderabad", 17.385, 78.487, 60000],
+    ["Kolkata", 22.573, 88.364, 60000], ["Kathmandu", 27.717, 85.324, 30000], ["Colombo", 6.927, 79.861, 40000],
+    ["Dhaka", 23.81, 90.41, 60000], ["Chittagong", 22.357, 91.783, 50000], ["Yangon", 16.84, 96.173, 50000],
+    ["Bangkok", 13.756, 100.502, 60000], ["Hanoi", 21.028, 105.854, 50000], ["Ho Chi Minh City", 10.823, 106.63, 60000],
+    ["Phnom Penh", 11.556, 104.928, 40000], ["Kuala Lumpur", 3.139, 101.687, 50000], ["Singapore", 1.352, 103.82, 50000],
+    ["Jakarta", -6.208, 106.846, 70000], ["Bali", -8.65, 115.217, 60000], ["Manila", 14.6, 120.984, 60000],
+    ["Hong Kong", 22.32, 114.17, 50000], ["Shenzhen", 22.543, 114.058, 60000], ["Guangzhou", 23.129, 113.264, 60000],
+    ["Shanghai", 31.23, 121.474, 70000], ["Beijing", 39.904, 116.407, 70000], ["Chengdu", 30.573, 104.066, 60000],
+    ["Wuhan", 30.593, 114.305, 60000], ["Xi'an", 34.341, 108.94, 50000], ["Taipei", 25.033, 121.565, 50000],
+    ["Seoul", 37.567, 126.978, 60000], ["Busan", 35.18, 129.076, 50000], ["Pyongyang", 39.039, 125.763, 40000],
+    ["Tokyo", 35.68, 139.76, 60000], ["Osaka", 34.694, 135.502, 50000], ["Ulaanbaatar", 47.886, 106.906, 40000],
+    ["Vladivostok", 43.116, 131.886, 40000], ["Sydney", -33.869, 151.209, 60000], ["Melbourne", -37.814, 144.963, 60000],
+    ["Brisbane", -27.47, 153.026, 50000], ["Perth", -31.951, 115.861, 50000], ["Auckland", -36.849, 174.763, 50000],
+    ["Wellington", -41.287, 174.776, 30000], ["Port Moresby", -9.443, 147.18, 40000], ["Suva", -18.142, 178.442, 30000],
+  ]],
+  ["Landmarks", [
+    ["Eiffel Tower", 48.8584, 2.2945, 1200, 0, -30], ["Statue of Liberty", 40.6892, -74.0445, 1200, 0, -30], ["Big Ben", 51.5007, -0.1246, 1000, 0, -30],
+    ["Tower Bridge", 51.5055, -0.0754, 1000, 0, -30], ["Colosseum", 41.8902, 12.4922, 900, 0, -35], ["Vatican", 41.9022, 12.4539, 1500, 0, -35],
+    ["Acropolis", 37.9715, 23.7257, 1200, 0, -30], ["Sagrada Família", 41.4036, 2.1744, 900, 0, -35], ["Kremlin", 55.752, 37.6175, 1500, 0, -35],
+    ["Brandenburg Gate", 52.5163, 13.3777, 900, 0, -35], ["Hagia Sophia", 41.0086, 28.9802, 1000, 0, -35], ["Stonehenge", 51.1789, -1.8262, 800, 0, -40],
+    ["Pyramids of Giza", 29.9792, 31.1342, 2500, 0, -30], ["Petra", 30.3285, 35.4444, 2000, 0, -35], ["Mecca", 21.4225, 39.8262, 2500, 0, -40],
+    ["Burj Khalifa", 25.1972, 55.2744, 1800, 0, -25], ["Taj Mahal", 27.1751, 78.0421, 1200, 0, -30], ["Angkor Wat", 13.4125, 103.867, 2500, 0, -40],
+    ["Forbidden City", 39.9163, 116.3972, 2500, 0, -40], ["Great Wall (Badaling)", 40.3597, 116.02, 2500, 0, -30], ["Mount Fuji", 35.3606, 138.7274, 25000, 0, -25],
+    ["Sydney Opera House", -33.8568, 151.2153, 1200, 0, -30], ["Golden Gate Bridge", 37.8199, -122.4783, 2000, 0, -25], ["Mount Rushmore", 43.8791, -103.4591, 1200, 0, -25],
+    ["White House", 38.8977, -77.0365, 1000, 0, -40], ["Pentagon", 38.8719, -77.0563, 1500, 0, -45], ["Machu Picchu", -13.1631, -72.545, 2000, 0, -30],
+    ["Christ the Redeemer", -22.9519, -43.2105, 1500, 0, -25], ["Chichén Itzá", 20.6843, -88.5678, 1200, 0, -35], ["Times Square", 40.758, -73.9855, 800, 0, -35],
+  ]],
+  ["Nature", [
+    ["Mount Everest", 27.9881, 86.925, 30000, 0, -25], ["K2", 35.8825, 76.5133, 30000, 0, -25], ["Grand Canyon", 36.1069, -112.1129, 30000, 0, -35],
+    ["Yellowstone", 44.428, -110.5885, 120000], ["Niagara Falls", 43.0896, -79.0849, 3000, 0, -35], ["Victoria Falls", -17.9243, 25.8572, 5000, 0, -35],
+    ["Iguazu Falls", -25.6953, -54.4367, 5000, 0, -35], ["Kilimanjaro", -3.0674, 37.3556, 40000, 0, -25], ["Matterhorn", 45.9763, 7.6586, 15000, 0, -20],
+    ["Mount Etna", 37.751, 14.9934, 30000, 0, -30], ["Kīlauea", 19.4069, -155.2834, 20000, 0, -35], ["Mount St Helens", 46.1914, -122.1956, 20000, 0, -30],
+    ["Krakatoa", -6.102, 105.423, 25000], ["Iceland volcanoes (Reykjanes)", 63.89, -22.27, 40000, 0, -35], ["Uluru", -25.3444, 131.0369, 10000, 0, -30],
+    ["Great Barrier Reef", -18.29, 147.7, 600000], ["Ha Long Bay", 20.91, 107.18, 40000, 0, -35], ["Galápagos", -0.78, -91.1, 400000],
+    ["Sahara", 23, 12, 3000000], ["Amazon river mouth", -0.5, -49.5, 600000], ["Nile delta", 30.9, 31, 300000],
+    ["Sundarbans", 21.95, 89.18, 200000], ["Dead Sea", 31.5, 35.5, 120000], ["Lake Baikal", 53.5, 108, 900000],
+    ["Aral Sea", 45, 60, 600000], ["Patagonia (Torres del Paine)", -50.94, -73.4, 60000, 0, -30], ["Greenland ice sheet", 72.6, -38.5, 1500000],
+    ["Mariana Trench", 11.35, 142.2, 1500000], ["Svalbard", 78.2, 15.6, 600000], ["Antarctic Peninsula", -65, -62, 1500000],
   ]],
   ["Hotspots & sea lanes", [
-    ["Strait of Hormuz", 26.57, 56.25, 500000], ["Bab-el-Mandeb", 12.6, 43.4, 500000], ["Suez Canal", 30.5, 32.35, 400000],
-    ["Bosphorus", 41.12, 29.07, 120000], ["Black Sea", 43.4, 34, 1500000], ["Eastern Mediterranean", 33.5, 33.5, 1200000],
-    ["Taiwan Strait", 24.5, 119.5, 800000], ["South China Sea", 12, 114, 2500000], ["Strait of Malacca", 2.5, 101.5, 900000],
-    ["Korean DMZ", 38, 127, 400000], ["Strait of Gibraltar", 35.97, -5.6, 200000], ["English Channel", 50.5, 0.5, 500000],
-    ["Panama Canal", 9.08, -79.68, 150000], ["Baltic Sea", 58, 20, 1800000],
+    ["Strait of Hormuz", 26.57, 56.25, 500000], ["Bab-el-Mandeb", 12.6, 43.4, 500000], ["Red Sea", 20, 38.5, 2000000],
+    ["Suez Canal", 30.5, 32.35, 400000], ["Bosphorus", 41.12, 29.07, 120000], ["Black Sea", 43.4, 34, 1500000],
+    ["Crimea", 45.3, 34.3, 500000], ["Donbas front", 48.3, 37.8, 500000], ["Kaliningrad", 54.7, 20.5, 400000],
+    ["Suwałki Gap", 54.2, 23.3, 300000], ["Baltic Sea", 58, 20, 1800000], ["Eastern Mediterranean", 33.5, 33.5, 1200000],
+    ["Gaza", 31.42, 34.37, 80000], ["Golan Heights", 33.0, 35.75, 150000], ["Kashmir (Line of Control)", 34.3, 74.5, 600000],
+    ["Taiwan Strait", 24.5, 119.5, 800000], ["South China Sea", 12, 114, 2500000], ["Spratly Islands", 10, 114.3, 700000],
+    ["Senkaku Islands", 25.75, 123.5, 300000], ["Korean DMZ", 38, 127, 400000], ["Strait of Malacca", 2.5, 101.5, 900000],
+    ["Strait of Gibraltar", 35.97, -5.6, 200000], ["English Channel", 50.5, 0.5, 500000], ["Panama Canal", 9.08, -79.68, 150000],
+    ["Danish Straits", 55.7, 11.5, 400000], ["Bering Strait", 65.8, -169, 700000], ["Cape of Good Hope", -34.36, 18.47, 300000],
+    ["GIUK gap", 63, -15, 2000000], ["Northern Sea Route", 75, 100, 4000000], ["Sudan (Khartoum)", 15.6, 32.5, 300000],
+  ]],
+  ["Airports", [
+    ["Atlanta (ATL)", 33.6407, -84.4277, 8000, 0, -45], ["Dubai (DXB)", 25.2532, 55.3657, 8000, 0, -45], ["London Heathrow (LHR)", 51.47, -0.4543, 8000, 0, -45],
+    ["Tokyo Haneda (HND)", 35.5494, 139.7798, 8000, 0, -45], ["Los Angeles (LAX)", 33.9416, -118.4085, 8000, 0, -45], ["Chicago O'Hare (ORD)", 41.9742, -87.9073, 8000, 0, -45],
+    ["New York JFK", 40.6413, -73.7781, 8000, 0, -45], ["Paris CDG", 49.0097, 2.5479, 8000, 0, -45], ["Amsterdam (AMS)", 52.3105, 4.7683, 8000, 0, -45],
+    ["Frankfurt (FRA)", 50.0379, 8.5622, 8000, 0, -45], ["Istanbul (IST)", 41.2753, 28.7519, 8000, 0, -45], ["Doha (DOH)", 25.2731, 51.6081, 8000, 0, -45],
+    ["Singapore Changi (SIN)", 1.3644, 103.9915, 8000, 0, -45], ["Seoul Incheon (ICN)", 37.4602, 126.4407, 8000, 0, -45], ["Hong Kong (HKG)", 22.308, 113.9185, 8000, 0, -45],
+    ["Beijing Daxing (PKX)", 39.5098, 116.4105, 8000, 0, -45], ["Delhi (DEL)", 28.5562, 77.1, 8000, 0, -45], ["Dhaka (DAC)", 23.8433, 90.3978, 8000, 0, -45],
+    ["Sydney (SYD)", -33.9399, 151.1753, 8000, 0, -45], ["São Paulo (GRU)", -23.4356, -46.4731, 8000, 0, -45],
+  ]],
+  ["Ports", [
+    ["Shanghai port", 30.63, 122.07, 40000], ["Singapore Strait", 1.26, 103.84, 40000], ["Ningbo-Zhoushan", 29.93, 121.85, 40000],
+    ["Shenzhen (Yantian)", 22.57, 114.27, 25000], ["Busan port", 35.08, 128.83, 25000], ["Rotterdam", 51.95, 4.05, 40000],
+    ["Antwerp", 51.28, 4.33, 30000], ["Hamburg port", 53.53, 9.93, 20000], ["Jebel Ali", 24.99, 55.06, 25000],
+    ["Port Klang", 2.99, 101.38, 30000], ["Los Angeles / Long Beach", 33.75, -118.22, 25000], ["New York / New Jersey", 40.67, -74.15, 25000],
+    ["Piraeus", 37.94, 23.62, 15000], ["Santos", -23.98, -46.3, 25000], ["Colombo port", 6.95, 79.84, 15000],
+    ["Tanger Med", 35.89, -5.5, 20000], ["Novorossiysk", 44.7, 37.8, 25000], ["Houston Ship Channel", 29.73, -95.1, 30000],
+  ]],
+  ["Internet & data hubs", [
+    ["Ashburn, Virginia (Data Center Alley)", 39.0438, -77.4874, 15000, 0, -45], ["Silicon Valley", 37.39, -122.03, 60000], ["Dallas data centers", 32.9, -96.88, 40000],
+    ["Hillsboro, Oregon", 45.54, -122.94, 20000], ["Council Bluffs, Iowa", 41.26, -95.86, 20000], ["Frankfurt (DE-CIX)", 50.1, 8.63, 20000],
+    ["Amsterdam (AMS-IX)", 52.3, 4.94, 20000], ["London Docklands", 51.51, -0.0, 10000], ["Marseille cable landings", 43.32, 5.36, 25000],
+    ["Dublin data centers", 53.33, -6.4, 25000], ["Stockholm / Luleå", 65.58, 22.15, 30000], ["Singapore data centers", 1.33, 103.72, 25000],
+    ["Tokyo (Inzai)", 35.83, 140.14, 25000], ["Hong Kong (Tseung Kwan O)", 22.31, 114.27, 15000], ["Mumbai cable landings", 19.07, 72.83, 40000],
+    ["Fortaleza cable landings", -3.72, -38.48, 40000], ["Djibouti cable hub", 11.6, 43.15, 40000], ["Cox's Bazar cable landing", 21.43, 91.97, 30000],
+  ]],
+  ["Bases & strategic sites", [
+    ["Norfolk naval base", 36.95, -76.32, 15000], ["Pearl Harbor", 21.35, -157.97, 15000], ["Guam (Andersen AFB)", 13.58, 144.92, 25000],
+    ["Diego Garcia", -7.32, 72.42, 60000], ["Ramstein", 49.44, 7.6, 15000], ["Incirlik", 37.0, 35.43, 15000],
+    ["Al Udeid", 25.12, 51.32, 15000], ["Camp Lemonnier", 11.55, 43.15, 15000], ["Yokosuka", 35.29, 139.67, 15000],
+    ["Sevastopol", 44.6, 33.52, 25000], ["Severomorsk", 69.07, 33.42, 30000], ["Tartus", 34.9, 35.87, 15000],
+    ["Hainan (Yulin)", 18.22, 109.55, 25000], ["Rota", 36.62, -6.35, 15000], ["Faslane", 56.07, -4.82, 15000],
+    ["Thule (Pituffik)", 76.53, -68.7, 40000],
   ]],
   ["Space & science", [
-    ["Cape Canaveral", 28.49, -80.58, 60000], ["Starbase, Texas", 25.997, -97.155, 30000], ["Vandenberg", 34.742, -120.572, 60000],
-    ["Baikonur", 45.96, 63.31, 80000], ["Kourou", 5.24, -52.77, 60000], ["Jiuquan", 40.96, 100.29, 80000],
-    ["Wenchang", 19.61, 110.95, 60000], ["Sriharikota", 13.72, 80.23, 60000], ["CERN", 46.23, 6.05, 30000],
+    ["Cape Canaveral", 28.49, -80.58, 60000], ["Kennedy Space Center", 28.573, -80.649, 15000], ["Starbase, Texas", 25.997, -97.155, 30000],
+    ["Vandenberg", 34.742, -120.572, 60000], ["Wallops", 37.94, -75.46, 30000], ["Mahia (Rocket Lab)", -39.26, 177.86, 30000],
+    ["Baikonur", 45.96, 63.31, 80000], ["Plesetsk", 62.93, 40.58, 80000], ["Vostochny", 51.88, 128.33, 60000],
+    ["Kourou", 5.24, -52.77, 60000], ["Jiuquan", 40.96, 100.29, 80000], ["Wenchang", 19.61, 110.95, 60000],
+    ["Xichang", 28.25, 102.03, 60000], ["Taiyuan", 38.85, 111.6, 60000], ["Tanegashima", 30.4, 130.97, 40000],
+    ["Sriharikota", 13.72, 80.23, 60000], ["Esrange", 67.89, 21.1, 40000], ["Svalbard satellite station", 78.23, 15.4, 20000],
+    ["CERN", 46.23, 6.05, 30000], ["ALMA (Atacama)", -23.02, -67.75, 40000], ["Mauna Kea observatories", 19.82, -155.47, 20000],
+    ["Goldstone (Deep Space Network)", 35.43, -116.89, 30000], ["Arecibo", 18.344, -66.753, 5000], ["FAST telescope", 25.653, 106.857, 6000],
   ]],
 ];
-const WV_SATS = [["ISS", "25544"], ["Tiangong", "48274"], ["Hubble", "20580"], ["Landsat 9", "49260"], ["Sentinel-2A", "40697"], ["NOAA-20", "43013"], ["GOES-16", "41866"], ["Terra", "25994"]];
+const WV_SATS = [["ISS", "25544"], ["Tiangong", "48274"], ["Hubble", "20580"], ["Landsat 9", "49260"], ["Landsat 8", "39084"], ["Sentinel-1A", "39634"],
+  ["Sentinel-2A", "40697"], ["Terra", "25994"], ["Aqua", "27424"], ["Suomi NPP", "37849"], ["NOAA-20", "43013"], ["NOAA-19", "33591"],
+  ["Metop-B", "38771"], ["GOES-16", "41866"], ["GOES-18", "51850"], ["ICESat-2", "43613"]];
 const WV_FOLLOW_KINDS = [["aircraft", "Aircraft (ICAO hex)"], ["military_aircraft", "Military aircraft (ICAO hex)"], ["satellite", "Satellite (NORAD number)"]];
 const WV_STREET = [["kartaview", "KartaView (free)"], ["panoramax", "Panoramax (free)"], ["mapillary", "Mapillary (needs a token)"], ["google", "Google Street View (paid key; switches to Google 3D)"]];
 const WV_MARK_TYPES = [["pin", "Pin"], ["label", "Label"], ["highlight", "Highlight a place"], ["area", "Outline an area"], ["arrow", "Arrow from A to B"], ["route", "Route through points"]];
@@ -1592,6 +1724,69 @@ const wvCompass = (h) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round
 const copyText = (text) => {
   if (!navigator.clipboard) { prompt("Copy this:", text); return; }
   navigator.clipboard.writeText(text).then(() => toast("Copied", "info"), () => prompt("Copy this:", text));
+};
+
+// Geography helpers for the World view panel.
+const WV_ALL_PLACES = WV_PLACE_GROUPS.flatMap(([g, ps]) => ps.map((p) => ({ group: g, p })));
+const wvRad = (d) => d * Math.PI / 180, wvDeg = (r) => r * 180 / Math.PI;
+// "23.8, 90.4", "23.8N 90.4E", "geo:23.8,90.4", "23°48'N 90°24'E" -> [lat, lon] or null
+const wvParseCoords = (text) => {
+  const t = String(text || "").trim();
+  const dms = [...t.matchAll(/(\d+(?:\.\d+)?)\s*°\s*(?:(\d+(?:\.\d+)?)\s*['′]\s*)?(?:(\d+(?:\.\d+)?)\s*["″]\s*)?([NSEW])/gi)];
+  if (dms.length === 2) {
+    const v = dms.map((m) => (Number(m[1]) + Number(m[2] || 0) / 60 + Number(m[3] || 0) / 3600) * (/[SW]/i.test(m[4]) ? -1 : 1));
+    const latFirst = /[NS]/i.test(dms[0][4]);
+    const [la, lo] = latFirst ? v : [v[1], v[0]];
+    return Math.abs(la) <= 90 && Math.abs(lo) <= 180 ? [la, lo] : null;
+  }
+  const m = t.match(/(-?\d+(?:\.\d+)?)\s*([NS])?\s*[,; ]\s*(-?\d+(?:\.\d+)?)\s*([EW])?/i);
+  if (!m) return null;
+  let la = Number(m[1]) * (m[2] && /s/i.test(m[2]) ? -1 : 1), lo = Number(m[3]) * (m[4] && /w/i.test(m[4]) ? -1 : 1);
+  return Math.abs(la) <= 90 && Math.abs(lo) <= 180 ? [la, lo] : null;
+};
+const wvFindPlace = (text) => {
+  const t = String(text || "").trim().toLowerCase();
+  if (!t) return null;
+  const c = wvParseCoords(t);
+  if (c) return [`${c[0].toFixed(3)}, ${c[1].toFixed(3)}`, c[0], c[1], 60000];
+  const hit = WV_ALL_PLACES.find((x) => x.p[0].toLowerCase() === t) || WV_ALL_PLACES.find((x) => x.p[0].toLowerCase().startsWith(t)) || WV_ALL_PLACES.find((x) => x.p[0].toLowerCase().includes(t));
+  return hit ? hit.p : null;
+};
+const wvDistKm = (a1, o1, a2, o2) => {
+  const h = Math.sin(wvRad(a2 - a1) / 2) ** 2 + Math.cos(wvRad(a1)) * Math.cos(wvRad(a2)) * Math.sin(wvRad(o2 - o1) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+};
+const wvBearing = (a1, o1, a2, o2) => {
+  const y = Math.sin(wvRad(o2 - o1)) * Math.cos(wvRad(a2));
+  const x = Math.cos(wvRad(a1)) * Math.sin(wvRad(a2)) - Math.sin(wvRad(a1)) * Math.cos(wvRad(a2)) * Math.cos(wvRad(o2 - o1));
+  return (wvDeg(Math.atan2(y, x)) + 360) % 360;
+};
+const wvMidpoint = (a1, o1, a2, o2) => {
+  const bx = Math.cos(wvRad(a2)) * Math.cos(wvRad(o2 - o1)), by = Math.cos(wvRad(a2)) * Math.sin(wvRad(o2 - o1));
+  const la = Math.atan2(Math.sin(wvRad(a1)) + Math.sin(wvRad(a2)), Math.sqrt((Math.cos(wvRad(a1)) + bx) ** 2 + by ** 2));
+  const lo = wvRad(o1) + Math.atan2(by, Math.cos(wvRad(a1)) + bx);
+  return [wvDeg(la), ((wvDeg(lo) + 540) % 360) - 180];
+};
+// Move a point d km along a bearing.
+const wvMove = (la, lo, bearing, km) => {
+  const d = km / 6371, b = wvRad(bearing), p1 = wvRad(la);
+  const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(b));
+  const l2 = wvRad(lo) + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+  return [Math.round(wvDeg(p2) * 1e4) / 1e4, Math.round((((wvDeg(l2) + 540) % 360) - 180) * 1e4) / 1e4];
+};
+// Sun height above the horizon and local solar time at a spot (accurate to a few minutes).
+const wvSun = (la, lo, when = new Date()) => {
+  const start = Date.UTC(when.getUTCFullYear(), 0, 0);
+  const day = (when.getTime() - start) / 86400000;
+  const g = 2 * Math.PI / 365 * (day - 1);
+  const eot = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+  const decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+  const utcMin = when.getUTCHours() * 60 + when.getUTCMinutes() + when.getUTCSeconds() / 60;
+  const solarMin = (((utcMin + eot + 4 * lo) % 1440) + 1440) % 1440;
+  const ha = wvRad(solarMin / 4 - 180);
+  const elev = wvDeg(Math.asin(Math.sin(wvRad(la)) * Math.sin(decl) + Math.cos(wvRad(la)) * Math.cos(decl) * Math.cos(ha)));
+  const hh = Math.floor(solarMin / 60), mm = Math.floor(solarMin % 60);
+  return { elev, solar: `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`, phase: elev > 6 ? "Daylight" : elev > -6 ? (solarMin < 720 ? "Dawn" : "Dusk") : elev > -18 ? "Twilight" : "Night" };
 };
 
 async function renderWorldView(view) {
@@ -1675,11 +1870,14 @@ async function renderWorldView(view) {
     marks: load("daru.wv.marks", []).filter((m) => m && m.type),
     net: Object.assign({ onlyBad: false, arrows: true, max: 16 }, load("daru.wv.net", {})),
     saved: load("daru.wv.saved", []),
+    recent: load("daru.wv.recent", []).filter((p) => Array.isArray(p) && p.length >= 4),
+    favs: load("daru.wv.favs", []).filter((p) => Array.isArray(p) && p.length >= 4),
     height: localStorage.getItem("daru.wv.height") || "tall",
   };
   const persist = () => {
     store("daru.wv.layers", [...S.layers]); localStorage.setItem("daru.wv.style", S.style); localStorage.setItem("daru.wv.map", S.map);
     store("daru.wv.cam", S.cam); store("daru.wv.marks", S.marks); store("daru.wv.net", S.net); store("daru.wv.saved", S.saved);
+    store("daru.wv.recent", S.recent); store("daru.wv.favs", S.favs);
   };
 
   // --- the globe frame, its status and activity log ---
@@ -1768,6 +1966,7 @@ async function renderWorldView(view) {
     const [name, lat, lon, alt, heading, pitch] = p;
     S.cam = { name, lat, lon, alt, heading: heading ?? 0, pitch: pitch ?? (alt > 1500000 ? -90 : S.cam.pitch) };
     S.follow = null; S.street = null;
+    if (!why || !/^(tour|spin)/.test(why)) S.recent = [p.slice(0, 6), ...S.recent.filter((r) => r[0] !== name)].slice(0, 12);
     apply(why || "Go to " + name);
   };
 
@@ -1824,23 +2023,74 @@ async function renderWorldView(view) {
     draw();
   }
 
-  // Places: regions, cities, hotspots, launch sites, coordinates, tours.
+  // Places: search, recent, favourites, every group, coordinates, distance, the spot's sun and time, tours.
   let tourTimer = null, tourIdx = 0;
+  const isFav = (name) => S.favs.some((f) => f[0] === name);
+  const placeChip = (p, title) => chip(p[0], S.cam.name === p[0] && !S.follow && !S.street, () => { goPlace(p); renderTab(); }, title);
   function tabPlaces(b) {
+    // Search across every place, or type coordinates.
+    const q = input({ type: "search", placeholder: `Search ${WV_ALL_PLACES.length} places or type coordinates`, "aria-label": "Search places", class: "wv-search" });
+    q.value = sessionStorage.getItem("daru.wv.placeq") || "";
+    const hits = el("div", { class: "wv-chips" });
+    const drawHits = () => {
+      sessionStorage.setItem("daru.wv.placeq", q.value);
+      hits.innerHTML = "";
+      const t = q.value.trim().toLowerCase();
+      if (!t) return;
+      const c = wvParseCoords(t);
+      if (c) hits.appendChild(chip(`Fly to ${c[0].toFixed(3)}, ${c[1].toFixed(3)}`, false, () => { goPlace([`${c[0].toFixed(3)}, ${c[1].toFixed(3)}`, c[0], c[1], 60000]); renderTab(); }));
+      const found = WV_ALL_PLACES.filter((x) => `${x.p[0]} ${x.group}`.toLowerCase().includes(t)).slice(0, 40);
+      found.forEach((x) => hits.appendChild(placeChip(x.p, x.group)));
+      if (!found.length && !c) hits.appendChild(el("span", { class: "meta" }, "No place matches. Try coordinates, or a place name in Marks (the globe looks names up itself)."));
+    };
+    q.addEventListener("input", drawHits);
+    q.addEventListener("keydown", (e) => { if (e.key === "Enter") { const p = wvFindPlace(q.value); if (p) { goPlace(p); renderTab(); } } });
+    drawHits();
+    const surprise = () => { const x = WV_ALL_PLACES[Math.floor(Math.random() * WV_ALL_PLACES.length)]; goPlace(x.p, "surprise: " + x.p[0]); renderTab(); };
+    const here = { name: S.cam.name || "Spot", lat: S.cam.lat, lon: S.cam.lon };
+    b.appendChild(section("Find a place", q, hits,
+      el("div", { class: "wv-row-flex" },
+        button("Surprise me", surprise, "btn-ghost btn-sm", "Fly to a random place from the lists"),
+        button(isFav(here.name) ? "★ In favourites" : "☆ Add this spot to favourites", () => {
+          if (isFav(here.name)) S.favs = S.favs.filter((f) => f[0] !== here.name);
+          else S.favs = [[here.name, S.cam.lat, S.cam.lon, S.cam.alt, S.cam.heading, S.cam.pitch], ...S.favs].slice(0, 40);
+          persist(); renderTab();
+        }, "btn-ghost btn-sm"),
+        button("Pin this spot", () => {
+          if (S.marks.length >= WV_MAX_MARKS) { toast("The globe draws at most 24 marks. Remove one first.", "error"); return; }
+          S.marks.push({ type: "pin", color: "amber", label: here.name, latitude: S.cam.lat, longitude: S.cam.lon }); apply("pin " + here.name);
+        }, "btn-ghost btn-sm", "Adds a pin in Marks"))));
+    if (S.favs.length) b.appendChild(section("Favourites (" + S.favs.length + ")", el("div", { class: "wv-chips" }, ...S.favs.map((p) => placeChip(p, "Favourite")),
+      chip("Clear", false, () => { if (confirm("Remove every favourite?")) { S.favs = []; persist(); renderTab(); } }))));
+    if (S.recent.length) b.appendChild(section("Recent", el("div", { class: "wv-chips" }, ...S.recent.map((p) => placeChip(p, "Visited recently")),
+      chip("Clear", false, () => { S.recent = []; persist(); renderTab(); }))));
+    const groups = el("div", { class: "wv-sec" }, el("h4", {}, `All places (${WV_ALL_PLACES.length})`));
     for (const [group, places] of WV_PLACE_GROUPS) {
       const det = el("details", { class: "wv-details" }, el("summary", {}, group + " (" + places.length + ")"),
-        el("div", { class: "wv-chips" }, ...places.map((p) => chip(p[0], S.cam.name === p[0] && !S.follow && !S.street, () => { goPlace(p); renderTab(); }))));
-      if (group === "Regions" || places.some((p) => p[0] === S.cam.name)) det.open = true;
-      b.appendChild(det);
+        el("div", { class: "wv-chips" }, ...places.map((p) => placeChip(p))));
+      if (places.some((p) => p[0] === S.cam.name)) det.open = true;
+      groups.appendChild(det);
     }
+    b.appendChild(groups);
+
+    // About the spot the camera is on: sun, time, nearest places.
+    const sun = wvSun(S.cam.lat, S.cam.lon);
+    const near = WV_ALL_PLACES.filter((x) => x.p[0] !== S.cam.name).map((x) => [x, wvDistKm(S.cam.lat, S.cam.lon, x.p[1], x.p[2])]).sort((a, c) => a[1] - c[1]).slice(0, 6);
+    b.appendChild(section("At this spot",
+      el("p", {}, el("b", {}, S.cam.name || "Custom spot"), el("span", { class: "meta" }, ` ${S.cam.lat.toFixed(3)}, ${S.cam.lon.toFixed(3)}`)),
+      el("p", { class: "meta" }, `${sun.phase}: the sun is ${Math.abs(sun.elev).toFixed(0)}° ${sun.elev >= 0 ? "above" : "below"} the horizon. Sun time ${sun.solar} (about UTC${S.cam.lon >= 0 ? "+" : "−"}${Math.round(Math.abs(S.cam.lon) / 15)}; real clocks follow time zones).`),
+      el("p", { class: "meta" }, "Nearest places:"),
+      el("div", { class: "wv-chips" }, ...near.map(([x, km]) => placeChip(x.p, `${fmtNum(Math.round(km))} km away · ${x.group}`))),
+      el("div", { class: "wv-row-flex" },
+        button("Copy coordinates", () => copyText(`${S.cam.lat}, ${S.cam.lon}`)),
+        el("a", { class: "btn-ghost btn-sm", href: `https://www.openstreetmap.org/#map=12/${S.cam.lat}/${S.cam.lon}`, target: "_blank", rel: "noopener noreferrer" }, "Open in OpenStreetMap"))));
+
+    // Coordinates.
     const lat = input({ inputmode: "decimal", placeholder: "23.81", value: String(S.cam.lat) });
     const lon = input({ inputmode: "decimal", placeholder: "90.41", value: String(S.cam.lon) });
     const km = input({ inputmode: "decimal", placeholder: "60", value: String(Math.round(S.cam.alt / 100) / 10) });
-    const paste = input({ placeholder: "Paste '23.81, 90.41' or a geo: link" });
-    paste.addEventListener("input", () => {
-      const m = paste.value.match(/(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)/);
-      if (m) { lat.value = m[1]; lon.value = m[2]; }
-    });
+    const paste = input({ placeholder: "Paste 23.81, 90.41 · 23.8N 90.4E · 23°48'N 90°24'E · geo: link" });
+    paste.addEventListener("input", () => { const c = wvParseCoords(paste.value); if (c) { lat.value = String(c[0]); lon.value = String(c[1]); } });
     const go = () => {
       const la = num(lat.value), lo = num(lon.value), k = num(km.value);
       if (la == null || lo == null || Math.abs(la) > 90 || Math.abs(lo) > 180) { toast("Enter a latitude (-90 to 90) and a longitude (-180 to 180).", "error"); return; }
@@ -1855,18 +2105,66 @@ async function renderWorldView(view) {
           navigator.geolocation.getCurrentPosition((pos) => { goPlace(["My location", Math.round(pos.coords.latitude * 1000) / 1000, Math.round(pos.coords.longitude * 1000) / 1000, 30000]); renderTab(); },
             (err) => toast("Location not shared: " + err.message, "error"), { timeout: 15000 });
         }, "btn-ghost btn-sm", "Fly to where this device is"),
-        button("Copy coordinates", () => copyText(`${S.cam.lat}, ${S.cam.lon}`), "btn-ghost btn-sm"))));
-    const all = WV_PLACE_GROUPS.flatMap(([g, ps]) => ps.map((p) => [g, p]));
-    const which = select([["all", "All places"], ...WV_PLACE_GROUPS.map(([g]) => [g, g])], localStorage.getItem("daru.wv.tour.group") || "Cities", (v) => localStorage.setItem("daru.wv.tour.group", v));
-    const every = select([["15", "every 15 s"], ["30", "every 30 s"], ["60", "every minute"], ["120", "every 2 minutes"]], localStorage.getItem("daru.wv.tour.every") || "30", (v) => localStorage.setItem("daru.wv.tour.every", v));
+        button("Other side of the Earth", () => { goPlace([`Opposite ${S.cam.name || "spot"}`, -S.cam.lat, S.cam.lon > 0 ? S.cam.lon - 180 : S.cam.lon + 180, Math.max(S.cam.alt, 1500000)]); renderTab(); }, "btn-ghost btn-sm", "The antipode: straight through the Earth"))));
+
+    // Distance between two places.
+    const dl = el("datalist", { id: "wv-place-names" }, ...WV_ALL_PLACES.map((x) => el("option", { value: x.p[0] })));
+    const from = input({ list: "wv-place-names", placeholder: "From: place or lat, lon", value: localStorage.getItem("daru.wv.dist.from") || S.cam.name || "" });
+    const toIn = input({ list: "wv-place-names", placeholder: "To: place or lat, lon", value: localStorage.getItem("daru.wv.dist.to") || "" });
+    const out = el("div", { class: "wv-dist" });
+    let measured = null;
+    const measure = () => {
+      // A blur re-fires "change"; redrawing then would swallow the click on Draw it.
+      if (measured === from.value + "\n" + toIn.value) return;
+      measured = from.value + "\n" + toIn.value;
+      localStorage.setItem("daru.wv.dist.from", from.value); localStorage.setItem("daru.wv.dist.to", toIn.value);
+      out.innerHTML = "";
+      const a = wvFindPlace(from.value), c = wvFindPlace(toIn.value);
+      if (!from.value.trim() || !toIn.value.trim()) return;
+      if (!a || !c) { out.appendChild(el("p", { class: "meta" }, "Pick both places from the list, or type coordinates.")); return; }
+      const d = wvDistKm(a[1], a[2], c[1], c[2]), brg = wvBearing(a[1], a[2], c[1], c[2]);
+      const hrs = d / 850 + 0.5;
+      out.appendChild(el("div", { class: "wv-kv" },
+        el("span", {}, "Distance"), el("b", {}, `${fmtNum(Math.round(d))} km · ${fmtNum(Math.round(d * 0.6214))} mi · ${fmtNum(Math.round(d * 0.54))} nmi`),
+        el("span", {}, "Direction"), el("b", {}, `${Math.round(brg)}° ${wvCompass(brg)} from ${a[0]}`),
+        el("span", {}, "Airliner"), el("b", {}, `about ${Math.floor(hrs)} h ${Math.round((hrs % 1) * 60)} min`),
+        el("span", {}, "Fastest possible ping"), el("b", {}, `${Math.max(1, Math.round(d * 2 / 200))} ms round trip in fibre (real routes are longer)`)));
+      out.appendChild(el("div", { class: "wv-row-flex" },
+        button("Draw it", () => {
+          if (S.marks.length >= WV_MAX_MARKS) { toast("The globe draws at most 24 marks. Remove one first.", "error"); return; }
+          S.marks.push({ type: "arrow", color: "cyan", label: `${a[0]} → ${c[0]}: ${fmtNum(Math.round(d))} km`, latitude: a[1], longitude: a[2], toLatitude: c[1], toLongitude: c[2] });
+          apply("draw distance");
+        }, "btn-primary btn-sm"),
+        button("Show both", () => { const m = wvMidpoint(a[1], a[2], c[1], c[2]); goPlace([`${a[0]} ↔ ${c[0]}`, Math.round(m[0] * 1e3) / 1e3, Math.round(m[1] * 1e3) / 1e3, Math.round(Math.min(WV_ALT_MAX, Math.max(30000, d * 1800))), 0, -90]); renderTab(); }),
+        button("Swap", () => { const t = from.value; from.value = toIn.value; toIn.value = t; measure(); })));
+    };
+    from.addEventListener("change", measure); toIn.addEventListener("change", measure);
+    b.appendChild(section("Distance between two places", dl, el("div", { class: "wv-grid2" }, field("From", from), field("To", toIn)), out));
+    measure();
+
+    // Tour.
+    const which = select([["all", "All places"], ["Favourites", "My favourites"], ...WV_PLACE_GROUPS.map(([g]) => [g, g])], (WV_PLACE_GROUPS.some(([g]) => g === localStorage.getItem("daru.wv.tour.group")) || ["all", "Favourites"].includes(localStorage.getItem("daru.wv.tour.group")) ? localStorage.getItem("daru.wv.tour.group") : "Landmarks"), (v) => localStorage.setItem("daru.wv.tour.group", v));
+    const every = select([["10", "every 10 s"], ["15", "every 15 s"], ["30", "every 30 s"], ["60", "every minute"], ["120", "every 2 minutes"], ["300", "every 5 minutes"]], localStorage.getItem("daru.wv.tour.every") || "30", (v) => localStorage.setItem("daru.wv.tour.every", v));
+    const order = select([["inorder", "In order"], ["shuffle", "Shuffled"]], localStorage.getItem("daru.wv.tour.order") || "inorder", (v) => localStorage.setItem("daru.wv.tour.order", v));
+    const angle = select([["keep", "Keep my angle"], ["oblique", "Tilted, turning each stop"], ["top", "Straight down"]], localStorage.getItem("daru.wv.tour.angle") || "keep", (v) => localStorage.setItem("daru.wv.tour.angle", v));
     const tourBtn = button(tourTimer ? "Stop tour" : "Start tour", () => {
       if (tourTimer) { clearInterval(tourTimer); tourTimer = null; log("Tour stopped"); renderTab(); return; }
-      const list = all.filter(([g]) => which.value === "all" || g === which.value).map(([, p]) => p);
-      const step = () => { if (!document.body.contains(frame)) { clearInterval(tourTimer); tourTimer = null; return; } goPlace(list[tourIdx++ % list.length], "tour: " + list[(tourIdx - 1) % list.length][0]); };
+      let list = which.value === "Favourites" ? [...S.favs] : WV_ALL_PLACES.filter((x) => which.value === "all" || x.group === which.value).map((x) => x.p);
+      if (!list.length) { toast("There is nothing to tour in that list.", "error"); return; }
+      if (order.value === "shuffle") for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+      tourIdx = 0;
+      const step = () => {
+        if (!document.body.contains(frame)) { clearInterval(tourTimer); tourTimer = null; return; }
+        const p = [...list[tourIdx++ % list.length]];
+        if (angle.value === "oblique") { p[4] = (tourIdx * 60) % 360; p[5] = p[3] > 1500000 ? -90 : -35; }
+        if (angle.value === "top") { p[4] = 0; p[5] = -90; }
+        goPlace(p, "tour: " + p[0]);
+      };
       step(); tourTimer = setInterval(step, Number(every.value) * 1000); log("Tour started (" + list.length + " places)"); renderTab();
     }, tourTimer ? "btn-danger btn-sm" : "btn-primary btn-sm");
-    b.appendChild(section("Tour", el("p", { class: "meta" }, "Flies from place to place by itself, like a screensaver for the wall screen."),
-      el("div", { class: "wv-row-flex" }, which, every, tourBtn)));
+    b.appendChild(section("Tour", el("p", { class: "meta" }, "Flies from place to place by itself, like a screensaver for a wall screen."),
+      el("div", { class: "wv-grid2" }, field("Places", which), field("Pace", every), field("Order", order), field("Camera", angle)),
+      el("div", { class: "wv-row-flex" }, tourBtn)));
   }
 
   // Camera: height, heading, tilt, spin.
@@ -1899,10 +2197,31 @@ async function renderWorldView(view) {
     const spinBtn = button(spinTimer ? "Stop spinning" : "Spin around this spot", () => {
       if (spinTimer) { clearInterval(spinTimer); spinTimer = null; log("Spin stopped"); renderTab(); return; }
       if (S.cam.pitch < -70) S.cam.pitch = -35;
-      spinTimer = setInterval(() => { if (!document.body.contains(frame)) { clearInterval(spinTimer); spinTimer = null; return; } S.cam.heading = (S.cam.heading + 30) % 360; S.follow = null; send("spin " + wvCompass(S.cam.heading)); }, 3500);
+      const stepDeg = Number(localStorage.getItem("daru.wv.spin.step") || 30) * (localStorage.getItem("daru.wv.spin.dir") === "ccw" ? -1 : 1);
+      spinTimer = setInterval(() => { if (!document.body.contains(frame)) { clearInterval(spinTimer); spinTimer = null; return; } S.cam.heading = (((S.cam.heading + stepDeg) % 360) + 360) % 360; S.follow = null; send("spin " + wvCompass(S.cam.heading)); }, 3500);
       log("Spin started"); renderTab();
     }, spinTimer ? "btn-danger btn-sm" : "btn-primary btn-sm");
-    b.appendChild(section("Motion", el("div", { class: "wv-row-flex" }, spinBtn,
+    const spinStep = select([["15", "Slow"], ["30", "Normal"], ["60", "Fast"]], localStorage.getItem("daru.wv.spin.step") || "30", (v) => localStorage.setItem("daru.wv.spin.step", v));
+    const spinDir = select([["cw", "Clockwise"], ["ccw", "Anticlockwise"]], localStorage.getItem("daru.wv.spin.dir") || "cw", (v) => localStorage.setItem("daru.wv.spin.dir", v));
+    // Sliding the camera: the step grows with the height, so it always feels like about half a screen.
+    const slide = (rel, label) => {
+      const km = Math.max(0.2, S.cam.alt / 1000 * 0.5);
+      const [la, lo] = wvMove(S.cam.lat, S.cam.lon, (S.cam.heading + rel) % 360, km);
+      setCam({ name: "Moved from " + (S.cam.name || "spot").replace(/^Moved from /, ""), lat: Math.max(-89.9, Math.min(89.9, la)), lon: lo }, label + " " + wvFmtAlt(km * 1000));
+    };
+    b.appendChild(section("Move", el("div", { class: "wv-pad" },
+      el("span"), button("▲ Forward", () => slide(0, "forward")), el("span"),
+      button("◀ Left", () => slide(270, "left")), button("● Centre", () => { S.follow = null; S.street = null; apply("re-centre"); }, "btn-ghost btn-sm", "Fly back to the chosen spot"), button("Right ▶", () => slide(90, "right")),
+      el("span"), button("▼ Back", () => slide(180, "back")), el("span")),
+      el("p", { class: "meta" }, "Slides the camera about half a screen in the direction it faces."),
+      el("div", { class: "wv-chips" },
+        chip("Drone view", false, () => setCam({ alt: 600, pitch: -20 }, "drone view"), "Low and tilted, like a drone"),
+        chip("Helicopter", false, () => setCam({ alt: 2500, pitch: -35 }, "helicopter view")),
+        chip("Airliner window", false, () => setCam({ alt: 11000, pitch: -15 }, "airliner view"), "Cruising height, looking out"),
+        chip("Spy satellite", false, () => setCam({ alt: 500000, pitch: -90 }, "satellite view"), "Low orbit, straight down"),
+        chip("Space station", false, () => setCam({ alt: 420000, pitch: -25 }, "ISS view"), "ISS height, looking at the horizon"),
+        chip("Farthest out", false, () => setCam({ alt: WV_ALT_MAX, pitch: -90 }, "farthest view"), "As far as the globe lets you go"))));
+    b.appendChild(section("Motion", el("div", { class: "wv-grid2" }, field("Spin speed", spinStep), field("Direction", spinDir)), el("div", { class: "wv-row-flex" }, spinBtn,
       button("Reset camera", () => setCam({ name: "World", lat: 20, lon: 10, alt: 20000000, heading: 0, pitch: -90 }, "reset camera")),
       button("Re-centre", () => { S.follow = null; S.street = null; apply("re-centre on " + (S.cam.name || "spot")); }, "btn-ghost btn-sm", "Fly back to the chosen spot")),
       el("p", { class: "meta" }, "You can also drag inside the globe to rotate and scroll to zoom. Any change here flies the camera back to the spot chosen in Places or Camera.")));

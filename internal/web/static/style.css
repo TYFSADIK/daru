@@ -1406,3 +1406,8 @@ html[data-motion="off"] .ov-tip .ov-tip-body { animation: none; }
    their own content scrolls or wraps instead. */
 .ov-grid > *, .search-layout > *, .cards > *, .ng-hero > *, .stat-row > * { min-width: 0; }
 @media (max-width: 520px) { .cards { grid-template-columns: 1fr; } }
+/* World view: camera move pad and distance read-out */
+.wv-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; max-width: 320px; margin-bottom: 6px; }
+.wv-pad button { width: 100%; }
+.wv-kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0; font-size: 13px; }
+.wv-kv span { color: var(--muted, #8a93a6); }
