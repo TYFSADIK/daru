@@ -1848,12 +1848,13 @@ async function renderWorldView(view) {
   let fullURL = base.toString();
   let embedURL = new URL("?embed=1", base).toString();
   let local = ["127.0.0.1", "localhost", "::1"].includes(location.hostname);
+  let viaGateway = false;
   // From another computer the globe comes through Daru's gateway hostname
   // (DARU_WORLDVIEW_HOST), opened with a one time ticket for this session.
   if (!local && info.gateway && info.running) {
     try {
       const t = await API.post("/api/worldview/ticket", {});
-      base = new URL(t.origin + "/"); fullURL = base.toString(); embedURL = t.url; local = true;
+      base = new URL(t.origin + "/"); fullURL = base.toString(); embedURL = t.url; local = true; viaGateway = true;
     } catch (_) { /* fall back to the connections view */ }
   }
   let apply = null;
@@ -2019,7 +2020,12 @@ async function renderWorldView(view) {
     const names = { set_visual_style: "look", set_map_stack: "base map", set_layer_visibility: "a layer", track_entity: "follow", follow: "follow (not found yet; it may not be reporting)", camera: "camera flight (interrupted)", show_street_level: "street photos", annotate_map: "marks", control_cockpit: "cockpit view", street_level: "street photos" };
     return (names[s.step] || s.step) + (s.error ? ": " + s.error : "");
   };
-  setTimeout(() => { if (!ready && document.body.contains(frame)) setStatus("warn", "The globe is slow to start. It may still be loading map data; try Reload globe if this stays."); }, 30000);
+  let loadGen = 0;
+  const watchLoad = () => {
+    const gen = ++loadGen;
+    setTimeout(() => { if (gen === loadGen && !ready && document.body.contains(frame)) setStatus("warn", "The globe is slow to start. It may still be loading map data; try Reload globe if this stays."); }, 30000);
+  };
+  watchLoad();
   window.addEventListener("message", function onMsg(e) {
     if (!document.body.contains(frame)) { window.removeEventListener("message", onMsg); return; }
     if (e.source !== frame.contentWindow || e.origin !== base.origin) return;
@@ -2777,7 +2783,18 @@ async function renderWorldView(view) {
   }
 
   // --- page layout ---
-  const reload = () => { ready = false; setStatus("busy", "Reloading the globe..."); frame.src = new URL("?embed=1", base).toString(); log("Globe reloaded"); };
+  // Through the gateway, a reload asks for a new ticket: the old globe
+  // session ends whenever Daru restarts, and reusing it would leave the
+  // frame on a "session has ended" page that never reports ready.
+  const reload = async () => {
+    ready = false; setStatus("busy", "Reloading the globe..."); watchLoad();
+    let src = new URL("?embed=1", base).toString();
+    if (viaGateway) {
+      try { src = (await API.post("/api/worldview/ticket", {})).url; }
+      catch (ex) { setStatus("warn", "Could not reopen the globe: " + ex.message); log("Reload failed: " + ex.message, "warn"); return; }
+    }
+    frame.src = src; log("Globe reloaded");
+  };
   const toolbar = el("div", { class: "wv-toolbar" },
     el("div", { class: "wv-status" }, dot, statusText),
     el("div", { class: "wv-actions" },
