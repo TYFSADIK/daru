@@ -13,6 +13,7 @@ uninstall)
   say "Hermes removed (its memory and settings stay in ~/.hermes)"
   ;;
 version) [ -x "$BIN/hermes" ] && "$BIN/hermes" --version 2>/dev/null | head -1 | grep -oE 'v[0-9][0-9.]*' | tr -d v ;;
+latest) gh_latest NousResearch/hermes-agent ;;
 status) [ -x "$BIN/hermes" ] && echo installed=yes || echo installed=no ;;
-*) die "usage: $0 install|uninstall|status|version" ;;
+*) die "usage: $0 install|uninstall|status|version|latest" ;;
 esac

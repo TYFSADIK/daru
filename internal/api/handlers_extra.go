@@ -33,6 +33,8 @@ func (s *Server) registerExtra(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/recon/scans/{id}/stop", s.authed(auth.RolePower, s.handleStopScan))
 	mux.HandleFunc("GET /api/worldview", s.authed(auth.RoleUser, s.handleWorldView))
 	mux.HandleFunc("POST /api/worldview/ticket", s.authed(auth.RoleUser, s.handleWorldViewTicket))
+	mux.HandleFunc("GET /api/worldview/geo/search", s.authed(auth.RoleUser, s.handleWorldGeoSearch))
+	mux.HandleFunc("GET /api/worldview/geo/details", s.authed(auth.RoleUser, s.handleWorldGeoDetails))
 }
 
 // --- notifications ---

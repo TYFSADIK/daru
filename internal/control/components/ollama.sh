@@ -30,9 +30,10 @@ uninstall)
   say "Ollama removed (downloaded models stay in ~/.ollama/models)"
   ;;
 version) [ -x "$DIR/bin/ollama" ] && "$DIR/bin/ollama" --version 2>/dev/null | grep -o '[0-9][0-9.]*' | head -1 ;;
+latest) gh_latest ollama/ollama ;;
 status)
   [ -x "$DIR/bin/ollama" ] && echo installed=yes || echo installed=no
   unit_status ollama
   ;;
-*) die "usage: $0 install|uninstall|status|version" ;;
+*) die "usage: $0 install|uninstall|status|version|latest" ;;
 esac
