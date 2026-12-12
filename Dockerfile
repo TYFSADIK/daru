@@ -1,7 +1,7 @@
 # Build the single Daru binary. The web UI is embedded, so the final image
 # is just the binary on a minimal base. Daru itself is one binary, but it
 # needs ClickHouse as a second service; see deploy/docker-compose.yml.
-FROM golang:1.27.4-alpine AS build
+FROM golang:1.27.5-alpine AS build
 ARG VERSION=dev
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -9,7 +9,7 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/daru ./cmd/daru
 
-FROM alpine:3.24
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates tzdata wget && adduser -D -u 10001 daru
 USER daru
 COPY --from=build /out/daru /usr/local/bin/daru

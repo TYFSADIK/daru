@@ -1411,3 +1411,20 @@ html[data-motion="off"] .ov-tip .ov-tip-body { animation: none; }
 .wv-pad button { width: 100%; }
 .wv-kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0; font-size: 13px; }
 .wv-kv span { color: var(--muted, #8a93a6); }
+/* World view: search results, place details */
+.wv-results { display: flex; flex-direction: column; gap: 6px; }
+.wv-result { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
+.wv-result.on { border-color: var(--accent); }
+.wv-result-text { flex: 1 1 260px; min-width: 0; }
+.wv-result-text .meta { overflow-wrap: anywhere; }
+.wv-details-box h5 { margin: 10px 0 0; font-size: 12.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #8a93a6); }
+.wv-details-box a { font-size: 13px; }
+.wv-forecast { width: 100%; font-size: 13px; border-collapse: collapse; }
+.wv-forecast th, .wv-forecast td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border-soft, var(--border)); white-space: nowrap; }
+.wv-about { padding: 6px 0; }
+.wv-about p { margin: 4px 0; font-size: 13px; }
+input[type="range"] { flex: 1; min-width: 140px; accent-color: var(--accent); }
+/* Control center: updates */
+.cc-up-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.cc-up-table th, .cc-up-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border-soft, var(--border)); vertical-align: top; }
+.cc-up-table td .meta { display: block; }

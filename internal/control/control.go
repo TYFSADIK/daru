@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-//go:embed components/*.sh
+//go:embed components/*.sh components/*.js
 var scripts embed.FS
 
 // Setting is one option of a component, stored in its env file.
@@ -318,7 +318,16 @@ func (c *Center) Act(ctx context.Context, id, action string) error {
 	switch action {
 	case "install", "uninstall", "update":
 		if comp.Script == "" {
+			if action == "update" && isRoot() {
+				_, err := c.startJob(comp.ID, action, func(ctx context.Context, j *Job, logf func(string)) error {
+					return c.rootUpdate(ctx, logf, comp)
+				})
+				return err
+			}
 			return fmt.Errorf("%s needs administrator rights; run: %s", comp.Name, comp.RootCmd)
+		}
+		if j := c.lastJob("all"); j != nil && j.Running {
+			return fmt.Errorf("wait for Update all to finish first")
 		}
 		a := action
 		if a == "update" {
@@ -370,11 +379,11 @@ func firstNonEmpty(a ...string) string {
 // Logs returns the service log and the latest job's output.
 func (c *Center) Logs(ctx context.Context, id string) (map[string]string, error) {
 	comp := Find(id)
-	if comp == nil {
+	if comp == nil && id != "all" {
 		return nil, fmt.Errorf("unknown component")
 	}
 	out := map[string]string{}
-	if comp.Unit != "" {
+	if comp != nil && comp.Unit != "" {
 		s, _ := c.run(ctx, 15*time.Second, "journalctl", "--user", "-u", comp.Unit, "-n", "300", "--no-pager", "-o", "short-iso")
 		out["service"] = s
 	}

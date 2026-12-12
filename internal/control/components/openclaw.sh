@@ -11,6 +11,7 @@ install)
   ;;
 uninstall) PATH="$NODE:$PATH" npm uninstall -g openclaw; say "OpenClaw removed (its data stays in ~/.openclaw)" ;;
 version) [ -x "$NODE/openclaw" ] && PATH="$NODE:$PATH" openclaw --version 2>/dev/null | grep -oE '[0-9][0-9.]+' | head -1 ;;
+latest) PATH="$NODE:$PATH" npm view openclaw version 2>/dev/null ;;
 status) [ -x "$NODE/openclaw" ] && echo installed=yes || echo installed=no ;;
-*) die "usage: $0 install|uninstall|status|version" ;;
+*) die "usage: $0 install|uninstall|status|version|latest" ;;
 esac

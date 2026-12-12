@@ -41,9 +41,10 @@ uninstall)
   say "llama.cpp removed (model files stay in $MODELS)"
   ;;
 version) [ -x "$DIR/llama-server" ] && LD_LIBRARY_PATH="$DIR" "$DIR/llama-server" --version 2>&1 | grep -o 'version: [0-9]*[^ ]*' | head -1 | cut -d' ' -f2 ;;
+latest) gh_latest ggml-org/llama.cpp ;;
 status)
   [ -x "$DIR/llama-server" ] && echo installed=yes || echo installed=no
   unit_status llamacpp
   ;;
-*) die "usage: $0 install|uninstall|status|version" ;;
+*) die "usage: $0 install|uninstall|status|version|latest" ;;
 esac

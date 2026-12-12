@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Shared helpers for Daru's component scripts. Every component script takes
-# one action: install, uninstall, status or version. Components install into
+# one action: install, uninstall, status, version or latest (the newest
+# version available, empty when it cannot be told). Components install into
 # the user's home folder (no root) and run as systemd user services that the
 # Daru control center starts, stops and configures.
 set -euo pipefail
@@ -41,6 +42,13 @@ for rel in (d if isinstance(d, list) else [d]):
         if re.search(sys.argv[1], a["name"]):
             print(a["browser_download_url"]); sys.exit(0)
 sys.exit(1)' "$re"
+}
+
+# gh_latest REPO: the newest release's tag, without a leading v.
+gh_latest() {
+  curl -fsSL -m 20 "https://api.github.com/repos/$1/releases/latest" | python3 -I -c '
+import json, sys
+print(json.load(sys.stdin).get("tag_name", "").lstrip("v"))'
 }
 
 # fetch URL FILE: download with retries and a visible progress line.
