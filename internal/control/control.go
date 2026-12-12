@@ -379,7 +379,7 @@ func firstNonEmpty(a ...string) string {
 // Logs returns the service log and the latest job's output.
 func (c *Center) Logs(ctx context.Context, id string) (map[string]string, error) {
 	comp := Find(id)
-	if comp == nil && id != "all" {
+	if comp == nil && id != "all" && id != "tools" {
 		return nil, fmt.Errorf("unknown component")
 	}
 	out := map[string]string{}

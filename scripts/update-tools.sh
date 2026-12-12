@@ -36,6 +36,15 @@ elif command -v brew >/dev/null 2>&1; then
   for f in nmap masscan zmap nikto whatweb wafw00f dnsrecon fierce sslscan testssl tshark tcpdump fping hping3 arp-scan netdiscover theharvester wapiti smbmap dnstwist recon-ng unicornscan nbtscan onesixtyone smbclient whois hydra sqlmap wfuzz gobuster amass nuclei; do
     brew list --formula "$f" >/dev/null 2>&1 && brew upgrade "$f" 2>/dev/null || true
   done
+elif command -v dnf >/dev/null 2>&1; then
+  say "Updating dnf scanner packages"
+  PKGS="nmap masscan zmap nikto whatweb tcpdump wireshark-cli fping hping3 arp-scan theHarvester sqlmap gobuster whois nmap-ncat socat sslscan testssl onesixtyone net-snmp-utils"
+  up=""
+  for p in $PKGS; do rpm -q "$p" >/dev/null 2>&1 && up="$up $p"; done
+  if [ -n "$up" ]; then
+    # shellcheck disable=SC2086
+    $SUDO dnf upgrade -y $up 2>/dev/null || warn "some dnf upgrades were skipped"
+  fi
 elif [ -n "${PREFIX:-}" ] && command -v pkg >/dev/null 2>&1; then
   say "Updating Termux packages"; pkg update -y 2>/dev/null || true; pkg upgrade -y 2>/dev/null || true
 fi

@@ -159,6 +159,9 @@ func resolve(name string) string {
 	return ""
 }
 
+// Resolve is where a Wi-Fi program was found, or "" when it is missing.
+func Resolve(name string) string { return resolve(name) }
+
 // ToolStatus is the installed state of a tool for the page.
 type ToolStatus struct {
 	Tool

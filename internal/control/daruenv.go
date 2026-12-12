@@ -44,6 +44,7 @@ var DaruSettings = []EnvSetting{
 	es("Scans", "DARU_SCAN_PER_HOUR_PER_USER", "Scans per hour per person", "number", "30", "-1 means no limit."),
 	es("Scans", "DARU_SCHEDULES_PER_USER", "Repeat scans per person", "number", "20", "-1 means no limit."),
 	es("Scans", "DARU_ALLOW_TOOL_UPDATE", "Allow updating scan tools from Daru", "text", "", "true to allow."),
+	es("Scans", "DARU_ALLOW_ROOT_UPDATE", "Allow tool updates while Daru runs as root", "text", "", "1 to allow. Needed as well when Daru runs as root."),
 	es("Scans", "DARU_CAPTURE_IFACES", "Network cards for live capture", "text", "", "Comma list; empty allows all."),
 	es("Scans", "DARU_PCAP_DIR", "Folder for saved captures", "text", "", ""),
 	es("Receiving logs", "DARU_INGEST_MAX_EPS", "Most events per second", "number", "50000", "-1 means no limit."),

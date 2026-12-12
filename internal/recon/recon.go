@@ -254,6 +254,9 @@ func (c *Connector) resolve() string {
 	return resolveBinaryVerified(c.Binary, c.verify)
 }
 
+// Path is where the connector's program was found, or "" when it is missing.
+func (c *Connector) Path() string { return c.resolve() }
+
 // extraBinDirs lists common install locations a service PATH often misses:
 // Go tools (~/go/bin), user/pipx installs (~/.local/bin), sbin dirs, snap,
 // and Homebrew. Daru searches these so a tool installed by the recon script

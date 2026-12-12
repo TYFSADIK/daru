@@ -1428,3 +1428,10 @@ input[type="range"] { flex: 1; min-width: 140px; accent-color: var(--accent); }
 .cc-up-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .cc-up-table th, .cc-up-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border-soft, var(--border)); vertical-align: top; }
 .cc-up-table td .meta { display: block; }
+.cc-more .cc-up-table { table-layout: fixed; }
+.cc-more .cc-up-table th:nth-child(1) { width: 22%; }
+.cc-more .cc-up-table th:nth-child(2) { width: 15%; }
+.cc-more .cc-up-table th:nth-child(3) { width: 13%; }
+.cc-more .cc-up-table th:nth-child(4) { width: 20%; }
+.cc-more .cc-up-table th:nth-child(5) { width: 11%; }
+.cc-more .cc-up-table td { overflow-wrap: anywhere; }

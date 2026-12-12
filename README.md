@@ -486,7 +486,20 @@ one released (from GitHub, npm, PyPI and nodejs.org, checked once an hour).
 Update one, or press **Update all** to update every tool with a newer version
 in one background job, one after another (Node.js first), with a progress bar
 and a log. When Daru runs as root it also updates the Suricata package and
-rules and the security scanners; otherwise it shows the command to run.
+rules; otherwise it shows the command to run.
+
+Below that, **Tools** lists every program Daru drives: each scanner, each
+Wi-Fi tool, the Docker containers (ClickHouse, Greenbone/OpenVAS and others),
+and Daru's data (location database, threat feeds, Suricata rules, nuclei
+templates). Each row shows the version installed, how it was installed
+(system package, Go, pipx, git, gem, container), the newest version, and an
+update button; filters show what is installed, missing or out of date. Tool
+updates follow the same rules as before: they need **Allow updating scan
+tools from Daru** (`DARU_ALLOW_TOOL_UPDATE=true`), and when Daru runs as root
+also **Allow tool updates while Daru runs as root**
+(`DARU_ALLOW_ROOT_UPDATE=1`). Go-based scanners move only to the reviewed
+versions pinned in `scripts/update-tools.sh`. Daru's own data can always be
+refreshed.
 
 ```mermaid
 stateDiagram-v2

@@ -1,0 +1,763 @@
+package api
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"debug/buildinfo"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/TYFSADIK/daru/internal/control"
+	"github.com/TYFSADIK/daru/internal/recon"
+	"github.com/TYFSADIK/daru/internal/wifi"
+)
+
+// The Tools list on Control center, Updates: every program Daru drives (the
+// scanners, the Wi-Fi tools), the containers it works with, and the data it
+// keeps fresh, each with the version installed, how it was installed, the
+// newest version, and an update.
+//
+// Updating scanners follows the same rules as the older one-button tool
+// update: DARU_ALLOW_TOOL_UPDATE=true, and DARU_ALLOW_ROOT_UPDATE=1 as well
+// when Daru runs as root. Go-based scanners move only to the versions pinned
+// in update-tools.sh, never to @latest.
+
+// invTool is one row of the Tools list.
+type invTool struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`  // scanner, wifi, container, data
+	Group     string `json:"group"` // the section heading
+	Binary    string `json:"binary,omitempty"`
+	Path      string `json:"path,omitempty"`
+	Installed bool   `json:"installed"`
+	// Source: package, go, pipx, git, release, manual, container, data.
+	Source    string `json:"source,omitempty"`
+	Package   string `json:"package,omitempty"` // package, module, pipx package, git folder, compose project
+	Version   string `json:"version,omitempty"`
+	Latest    string `json:"latest,omitempty"`
+	Available string `json:"available"` // yes, no, "" (cannot tell)
+	CanUpdate bool   `json:"can_update"`
+	Why       string `json:"why,omitempty"` // why it cannot be updated from here
+	Note      string `json:"note,omitempty"`
+	dir       string // git folder, compose working folder
+	module    string // Go module path
+	pin       string // reviewed Go version
+}
+
+// goPins reads the reviewed Go tool versions from update-tools.sh.
+var rePin = regexp.MustCompile(`"([a-z0-9-]+):([^"@]+)@(v[^"]+)"`)
+
+func goPins() map[string][2]string {
+	out := map[string][2]string{}
+	for _, m := range rePin.FindAllStringSubmatch(string(updateToolsScript), -1) {
+		out[m[1]] = [2]string{m[2], m[3]}
+	}
+	return out
+}
+
+// toolGate says whether scanner updates may run, and why not.
+func toolGate() (bool, string) {
+	if os.Getenv("DARU_ALLOW_TOOL_UPDATE") != "true" {
+		return false, "Updating scanners from Daru is turned off. Turn on \"Allow updating scan tools from Daru\" (DARU_ALLOW_TOOL_UPDATE=true) in Control center, Daru settings, then restart Daru."
+	}
+	if os.Geteuid() == 0 && os.Getenv("DARU_ALLOW_ROOT_UPDATE") != "1" {
+		return false, "Daru runs as root, so updating scanners also needs \"Allow tool updates while Daru runs as root\" (DARU_ALLOW_ROOT_UPDATE=1) in Control center, Daru settings, then a restart."
+	}
+	return true, ""
+}
+
+type invCache struct {
+	mu     sync.Mutex
+	at     time.Time
+	latest map[string]string // id -> newest version
+	pkgUp  map[string]string // package -> newest version
+}
+
+var toolInvCache = &invCache{}
+
+func home() string { h, _ := os.UserHomeDir(); return h }
+
+// classify works out how a program was installed and its version, without
+// running it.
+func classify(t *invTool, pins map[string][2]string) {
+	real, err := filepath.EvalSymlinks(t.Path)
+	if err != nil {
+		real = t.Path
+	}
+	// pipx: the program lives in its own virtual environment.
+	if i := strings.Index(real, "/pipx/venvs/"); i >= 0 {
+		rest := real[i+len("/pipx/venvs/"):]
+		pkg, _, _ := strings.Cut(rest, "/")
+		t.Source, t.Package = "pipx", pkg
+		var meta struct {
+			Main struct {
+				Package string `json:"package"`
+				Version string `json:"package_version"`
+			} `json:"main_package"`
+		}
+		if b, err := os.ReadFile(real[:i] + "/pipx/venvs/" + pkg + "/pipx_metadata.json"); err == nil && json.Unmarshal(b, &meta) == nil { // #nosec G304 -- next to a program Daru found on PATH, not request input
+			t.Version = meta.Main.Version
+			if meta.Main.Package != "" {
+				t.Package = meta.Main.Package
+			}
+		}
+		return
+	}
+	// Go programs carry their module and version.
+	if bi, err := buildinfo.ReadFile(real); err == nil && bi.Main.Path != "" {
+		t.module = bi.Main.Path
+		t.Version = bi.Main.Version
+		inGoBin := strings.HasPrefix(real, filepath.Join(home(), "go", "bin")+"/") || (os.Getenv("GOBIN") != "" && strings.HasPrefix(real, os.Getenv("GOBIN")+"/"))
+		if inGoBin {
+			t.Source, t.Package = "go", bi.Main.Path
+		} else {
+			t.Source, t.Package = "release", bi.Main.Path
+		}
+		if p, ok := pins[t.Binary]; ok && strings.HasPrefix(p[0], bi.Main.Path) {
+			t.module, t.pin = p[0], p[1]
+		}
+		return
+	}
+	if b, err := os.ReadFile(real); err == nil && len(b) < 8192 && bytes.HasPrefix(b, []byte("#!")) { // #nosec G304 -- a program Daru found on PATH, not request input
+		// A Ruby gem's launcher.
+		if bytes.Contains(b, []byte("generated by RubyGems")) {
+			t.Source, t.Package = "gem", t.Binary
+			return
+		}
+		// A launcher for a tool run from a git checkout (Daru's own in
+		// ~/.daru/tools, or one in /opt).
+		for _, m := range reAbsPath.FindAllSubmatch(b, -1) {
+			if dir := gitRoot(string(m[1])); dir != "" {
+				t.Source, t.dir, t.Package = "git", dir, filepath.Base(dir)
+				return
+			}
+		}
+	}
+	t.Source = "" // decided by the package manager below
+}
+
+var reAbsPath = regexp.MustCompile(`(?:^|[\s"'=])(/(?:opt|home|root|srv|usr/local)/[A-Za-z0-9._/+-]+)`)
+
+var reGemVer = regexp.MustCompile(`\(([0-9][^ ,)]*)`)
+
+// gitRoot is the git checkout holding path, or "".
+func gitRoot(path string) string {
+	for d := path; len(d) > 5; d = filepath.Dir(d) {
+		if st, err := os.Stat(filepath.Join(d, ".git")); err == nil && st.IsDir() { // #nosec G703 -- folders of a launcher Daru found on PATH, not request input
+			return d
+		}
+	}
+	return ""
+}
+
+// packageOwners asks rpm or dpkg which package owns each path.
+func packageOwners(ctx context.Context, paths []string) map[string][2]string {
+	out := map[string][2]string{}
+	if len(paths) == 0 {
+		return out
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if _, err := exec.LookPath("rpm"); err == nil {
+		for _, p := range paths {
+			b, err := exec.CommandContext(ctx, "rpm", "-qf", "--qf", "%{NAME}\t%{VERSION}-%{RELEASE}\n", p).Output() // #nosec G204 -- fixed program, paths Daru resolved
+			if err != nil {
+				continue
+			}
+			name, ver, ok := strings.Cut(strings.TrimSpace(firstLineOf(string(b))), "\t")
+			if ok {
+				out[p] = [2]string{name, ver}
+			}
+		}
+		return out
+	}
+	if _, err := exec.LookPath("dpkg-query"); err == nil {
+		for _, p := range paths {
+			b, err := exec.CommandContext(ctx, "dpkg-query", "-S", p).Output() // #nosec G204 -- fixed program, paths Daru resolved
+			if err != nil {
+				continue
+			}
+			pkg, _, _ := strings.Cut(firstLineOf(string(b)), ":")
+			v, _ := exec.CommandContext(ctx, "dpkg-query", "-W", "-f=${Version}", pkg).Output() // #nosec G204 -- fixed program
+			out[p] = [2]string{pkg, strings.TrimSpace(string(v))}
+		}
+	}
+	return out
+}
+
+func firstLineOf(s string) string { l, _, _ := strings.Cut(s, "\n"); return l }
+
+// packageUpgrades lists the packages with a newer version available.
+func packageUpgrades(ctx context.Context) map[string]string {
+	out := map[string]string{}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	if _, err := exec.LookPath("dnf"); err == nil {
+		b, _ := exec.CommandContext(ctx, "dnf", "-q", "list", "--upgrades").Output() // #nosec G204 -- fixed program
+		sc := bufio.NewScanner(bytes.NewReader(b))
+		for sc.Scan() {
+			f := strings.Fields(sc.Text())
+			if len(f) < 3 || !strings.Contains(f[0], ".") {
+				continue
+			}
+			name := f[0][:strings.LastIndex(f[0], ".")]
+			ver := f[1]
+			if i := strings.Index(ver, ":"); i >= 0 {
+				ver = ver[i+1:]
+			}
+			out[name] = ver
+		}
+		return out
+	}
+	if _, err := exec.LookPath("apt"); err == nil {
+		b, _ := exec.CommandContext(ctx, "apt", "list", "--upgradable").Output() // #nosec G204 -- fixed program
+		sc := bufio.NewScanner(bytes.NewReader(b))
+		for sc.Scan() {
+			name, rest, ok := strings.Cut(sc.Text(), "/")
+			f := strings.Fields(rest)
+			if ok && len(f) >= 2 {
+				out[name] = f[1]
+			}
+		}
+	}
+	return out
+}
+
+// containers lists the Docker containers Daru works with: its database and
+// the scanners that run in containers, grouped by compose project.
+func containers(ctx context.Context) []invTool {
+	if _, err := exec.LookPath("docker"); err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	b, err := exec.CommandContext(ctx, "docker", "ps", "-a", "--format", "{{json .}}").Output() // #nosec G204 -- fixed program
+	if err != nil {
+		return nil
+	}
+	var out []invTool
+	byProject := map[string]int{}
+	count := map[string]int{}
+	sc := bufio.NewScanner(bytes.NewReader(b))
+	sc.Buffer(make([]byte, 64*1024), 1<<20)
+	for sc.Scan() {
+		var c struct {
+			Names, Image, Status, Labels, CreatedAt string
+		}
+		if json.Unmarshal(sc.Bytes(), &c) != nil {
+			continue
+		}
+		labels := map[string]string{}
+		for _, kv := range strings.Split(c.Labels, ",") {
+			k, v, _ := strings.Cut(kv, "=")
+			labels[k] = v
+		}
+		t := invTool{ID: "container:" + c.Names, Name: c.Names, Kind: "container", Group: "Containers", Installed: true,
+			Source: "container", Version: c.Image, Note: c.Status}
+		if created, _, ok := strings.Cut(c.CreatedAt, " +"); ok {
+			t.Note += ", created " + created
+		}
+		// A compose project is one row: it is pulled and restarted as one.
+		if p := labels["com.docker.compose.project"]; p != "" {
+			count[p]++
+			if _, ok := byProject[p]; ok {
+				continue
+			}
+			t.ID, t.Name, t.Package = "container:"+p, p, p
+			switch {
+			case strings.Contains(c.Image, "clickhouse"):
+				t.Name = "ClickHouse, Daru's database (" + p + ")"
+			case strings.Contains(c.Image, "greenbone"):
+				t.Name = "Greenbone / OpenVAS (" + p + ")"
+			}
+			t.dir = labels["com.docker.compose.project.working_dir"]
+			byProject[p] = len(out)
+		}
+		out = append(out, t)
+	}
+	for p, i := range byProject {
+		if count[p] > 1 {
+			out[i].Version = fmt.Sprintf("%d containers", count[p])
+			out[i].Note = ""
+		}
+	}
+	return out
+}
+
+// inventory builds the Tools list. refresh asks for the newest versions
+// again instead of using the last hour's answers.
+func (s *Server) inventory(ctx context.Context, refresh bool) []invTool {
+	pins := goPins()
+	var tools []invTool
+	seen := map[string]bool{}
+	for _, c := range recon.List() {
+		if c.Binary == "" {
+			continue
+		}
+		conn, _ := recon.Get(c.Name)
+		path := ""
+		if conn != nil && !conn.IsNative() {
+			path = conn.Path()
+		} else if conn != nil {
+			continue
+		}
+		key := c.Binary
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		tools = append(tools, invTool{ID: "scan:" + c.Name, Name: c.Name, Kind: "scanner", Group: "Scanners: " + c.Category, Binary: c.Binary, Path: path, Installed: path != ""})
+	}
+	for _, w := range wifi.Status() {
+		if seen[w.Binary] {
+			continue
+		}
+		seen[w.Binary] = true
+		tools = append(tools, invTool{ID: "wifi:" + w.ID, Name: w.Name, Kind: "wifi", Group: "Wi-Fi: " + string(w.Group), Binary: w.Binary, Path: wifi.Resolve(w.Binary), Installed: w.IsInstalled, Package: w.Package})
+	}
+
+	// How each one was installed, and its version.
+	var pkgPaths []string
+	for i := range tools {
+		if !tools[i].Installed {
+			continue
+		}
+		classify(&tools[i], pins)
+		if tools[i].Source == "" || tools[i].Source == "release" {
+			pkgPaths = append(pkgPaths, tools[i].Path)
+		}
+	}
+	owners := packageOwners(ctx, pkgPaths)
+	for i := range tools {
+		t := &tools[i]
+		if !t.Installed || (t.Source != "" && t.Source != "release") {
+			continue
+		}
+		if o, ok := owners[t.Path]; ok {
+			t.Source, t.Package, t.Version = "package", o[0], o[1]
+		} else if t.Source == "" {
+			t.Source = "manual"
+		}
+	}
+
+	// The newest versions, cached for an hour.
+	toolInvCache.mu.Lock()
+	stale := refresh || toolInvCache.latest == nil || time.Since(toolInvCache.at) > time.Hour
+	toolInvCache.mu.Unlock()
+	if stale {
+		latest := map[string]string{}
+		var lmu sync.Mutex
+		var wg sync.WaitGroup
+		wg.Add(1)
+		var pkgUp map[string]string
+		go func() { defer wg.Done(); pkgUp = packageUpgrades(ctx) }()
+		sem := make(chan struct{}, 6)
+		for i := range tools {
+			t := tools[i]
+			if !t.Installed || (t.Source != "pipx" && t.Source != "git" && t.Source != "gem") {
+				continue
+			}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				v := ""
+				switch t.Source {
+				case "pipx":
+					var m struct {
+						Info struct {
+							Version string `json:"version"`
+						} `json:"info"`
+					}
+					if worldGeo.get(ctx, "https://pypi.org/pypi/"+url.PathEscape(t.Package)+"/json", time.Hour, &m) == nil {
+						v = m.Info.Version
+					}
+				case "gem":
+					var m struct {
+						Version string `json:"version"`
+					}
+					if worldGeo.get(ctx, "https://rubygems.org/api/v1/versions/"+url.PathEscape(t.Package)+"/latest.json", time.Hour, &m) == nil {
+						v = m.Version
+					}
+				case "git":
+					c, cancel := context.WithTimeout(ctx, 20*time.Second)
+					defer cancel()
+					if b, err := exec.CommandContext(c, "git", "-C", t.dir, "ls-remote", "origin", "HEAD").Output(); err == nil && len(b) >= 7 { // #nosec G204 -- fixed program, Daru's own tools folder
+						v = string(b[:7])
+					}
+				}
+				lmu.Lock()
+				latest[t.ID] = v
+				lmu.Unlock()
+			}()
+		}
+		wg.Wait()
+		toolInvCache.mu.Lock()
+		toolInvCache.at, toolInvCache.latest, toolInvCache.pkgUp = time.Now(), latest, pkgUp
+		toolInvCache.mu.Unlock()
+	}
+	toolInvCache.mu.Lock()
+	latest, pkgUp := toolInvCache.latest, toolInvCache.pkgUp
+	toolInvCache.mu.Unlock()
+
+	allowed, why := toolGate()
+	root := os.Geteuid() == 0
+	for i := range tools {
+		t := &tools[i]
+		if !t.Installed {
+			continue
+		}
+		switch t.Source {
+		case "package":
+			if up, ok := pkgUp[t.Package]; ok {
+				t.Latest, t.Available = up, "yes"
+			} else if pkgUp != nil {
+				t.Latest, t.Available = t.Version, "no"
+			}
+			if !root {
+				if err := exec.Command("sudo", "-n", "true").Run(); err != nil { // #nosec G204 -- fixed program
+					t.Why = "Needs your password: sudo dnf upgrade " + t.Package
+				}
+			}
+		case "go":
+			if t.Version == "(devel)" {
+				t.Version = ""
+			}
+			if t.pin != "" {
+				t.Latest = t.pin
+				t.Available = control.CompareVersions(t.Version, t.pin)
+				t.Note = "Pinned to the reviewed version in update-tools.sh"
+			} else {
+				t.Why = "No reviewed version is pinned for it (update-tools.sh)"
+			}
+		case "pipx":
+			t.Latest = latest[t.ID]
+			t.Available = control.CompareVersions(t.Version, t.Latest)
+		case "gem":
+			c, cancel := context.WithTimeout(ctx, 10*time.Second)
+			if b, err := exec.CommandContext(c, "gem", "list", "-e", t.Package).Output(); err == nil { // #nosec G204 -- fixed program
+				if m := reGemVer.FindStringSubmatch(string(b)); m != nil {
+					t.Version = m[1]
+				}
+			}
+			cancel()
+			t.Latest = latest[t.ID]
+			t.Available = control.CompareVersions(t.Version, t.Latest)
+		case "git":
+			c, cancel := context.WithTimeout(ctx, 5*time.Second)
+			if b, err := exec.CommandContext(c, "git", "-C", t.dir, "log", "-1", "--format=%h %cs").Output(); err == nil { // #nosec G204 -- fixed program
+				t.Version = strings.TrimSpace(string(b))
+			}
+			cancel()
+			t.Latest = latest[t.ID]
+			if t.Latest != "" && t.Version != "" {
+				t.Available = map[bool]string{true: "no", false: "yes"}[strings.HasPrefix(t.Version, t.Latest)]
+			}
+		case "release":
+			t.Why = "Installed from its release download; reinstall it to update"
+		case "manual":
+			t.Why = "Not from a package manager Daru knows; update it the way it was installed"
+		}
+		if t.Why == "" && !allowed {
+			t.Why = why
+		}
+		t.CanUpdate = t.Why == ""
+	}
+
+	// Containers and data.
+	for _, c := range containers(ctx) {
+		c.Available = ""
+		switch {
+		case c.dir == "":
+			c.Why = "Not started with docker compose; update it the way it was started"
+		case !allowed:
+			c.Why = why
+		default:
+			c.CanUpdate = true
+			c.Note += ". Update pulls a newer image and restarts it; its data stays."
+		}
+		tools = append(tools, c)
+	}
+	tools = append(tools, s.dataRows(ctx)...)
+	sort.SliceStable(tools, func(i, j int) bool { return groupOrder(tools[i]) < groupOrder(tools[j]) })
+	return tools
+}
+
+func groupOrder(t invTool) string {
+	o := map[string]string{"scanner": "1", "wifi": "2", "container": "3", "data": "4"}[t.Kind]
+	return o + t.Group + "\x00" + strings.ToLower(t.Name)
+}
+
+// dataRows: what Daru keeps fresh by itself, with a button to do it now.
+func (s *Server) dataRows(ctx context.Context) []invTool {
+	var out []invTool
+	if s.Geo != nil {
+		t := invTool{ID: "data:geoip", Name: "Location database (IP to place)", Kind: "data", Group: "Data", Installed: s.Geo.Ready(), Source: "data", CanUpdate: true}
+		if u := s.Geo.Updated(); !u.IsZero() {
+			t.Version = "updated " + u.Local().Format("Jan 2 15:04")
+		}
+		out = append(out, t)
+	}
+	if s.Intel != nil {
+		st := s.Intel.Status(ctx)
+		t := invTool{ID: "data:intel", Name: fmt.Sprintf("Threat feeds (%d lists)", len(st.Feeds)), Kind: "data", Group: "Data", Installed: true, Source: "data", CanUpdate: !st.Updating}
+		if st.LastRun != "" {
+			if at, err := time.Parse(time.RFC3339, st.LastRun); err == nil {
+				t.Version = "updated " + at.Local().Format("Jan 2 15:04")
+			}
+		}
+		if st.Updating {
+			t.Note = "Updating now"
+		}
+		out = append(out, t)
+	}
+	if fi, err := os.Stat("/var/lib/suricata/rules/suricata.rules"); err == nil {
+		t := invTool{ID: "data:suricata-rules", Name: "Suricata rules (Emerging Threats Open)", Kind: "data", Group: "Data", Installed: true, Source: "data",
+			Version: "updated " + fi.ModTime().Local().Format("Jan 2 15:04"), Note: "Also updated every day by suricata-update.timer"}
+		t.CanUpdate = os.Geteuid() == 0
+		if !t.CanUpdate {
+			t.Why = "Needs root: sudo suricata-update && sudo systemctl try-restart suricata"
+		}
+		out = append(out, t)
+	}
+	for _, d := range []string{filepath.Join(home(), "nuclei-templates"), filepath.Join(home(), ".local", "nuclei-templates")} {
+		if fi, err := os.Stat(d); err == nil && fi.IsDir() {
+			t := invTool{ID: "data:nuclei-templates", Name: "Nuclei templates (what nuclei checks for)", Kind: "data", Group: "Data", Installed: true, Source: "data",
+				Version: "updated " + fi.ModTime().Local().Format("Jan 2 15:04")}
+			if ok, why := toolGate(); ok {
+				t.CanUpdate = true
+			} else {
+				t.Why = why
+			}
+			out = append(out, t)
+			break
+		}
+	}
+	return out
+}
+
+func (s *Server) handleToolInventory(w http.ResponseWriter, r *http.Request) {
+	if !s.ctl(w) {
+		return
+	}
+	tools := s.inventory(r.Context(), r.URL.Query().Get("refresh") == "1")
+	allowed, why := toolGate()
+	writeJSON(w, http.StatusOK, map[string]any{"tools": tools, "gate": map[string]any{"allowed": allowed, "why": why, "root": os.Geteuid() == 0},
+		"job": s.Control.LastJob("tools")})
+}
+
+// handleToolUpdate updates the tools asked for (or every one with a newer
+// version) as one background job.
+func (s *Server) handleToolUpdate(w http.ResponseWriter, r *http.Request) {
+	if !s.ctl(w) {
+		return
+	}
+	var in struct {
+		IDs            []string `json:"ids"`
+		AllNewer       bool     `json:"all_newer"`
+		InstallMissing bool     `json:"install_missing"`
+	}
+	if err := readJSON(r, &in, 1<<16); err != nil {
+		writeError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	if s.Control.Busy() {
+		writeError(w, http.StatusConflict, "another install or update is running; wait for it to finish")
+		return
+	}
+	all := s.inventory(r.Context(), false)
+	want := map[string]bool{}
+	for _, id := range in.IDs {
+		want[id] = true
+	}
+	var todo []invTool
+	for _, t := range all {
+		if !t.Installed || !t.CanUpdate {
+			continue
+		}
+		if want[t.ID] || (in.AllNewer && t.Available == "yes") {
+			todo = append(todo, t)
+		}
+	}
+	allowed, why := toolGate()
+	if in.InstallMissing && !allowed {
+		writeError(w, http.StatusForbidden, why)
+		return
+	}
+	if len(todo) == 0 && !in.InstallMissing {
+		writeError(w, http.StatusBadRequest, "nothing to update")
+		return
+	}
+	names := []string{}
+	for _, t := range todo {
+		names = append(names, t.Name)
+	}
+	username := sessionFrom(r.Context()).Username
+	s.audit(r, "tools.update_start", username, "tools", strings.Join(names, ","), "install_missing", fmt.Sprint(in.InstallMissing))
+	scripts := s.Control.ScriptDir()
+	_, err := s.Control.StartJob("tools", "update", func(ctx context.Context, logf func(string)) error {
+		err := s.runToolUpdates(ctx, logf, todo, in.InstallMissing, scripts)
+		s.audit(r, "tools.update_finish", username, "ok", fmt.Sprint(err == nil))
+		toolInvCache.mu.Lock()
+		toolInvCache.latest = nil
+		toolInvCache.mu.Unlock()
+		return err
+	})
+	if err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": len(todo)})
+}
+
+func goTool() string {
+	if p, err := exec.LookPath("go"); err == nil {
+		return p
+	}
+	for _, p := range []string{filepath.Join(home(), ".daru", "go", "bin", "go"), "/usr/local/go/bin/go"} {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	return ""
+}
+
+func (s *Server) runToolUpdates(ctx context.Context, logf func(string), todo []invTool, installMissing bool, scripts string) error {
+	c := s.Control
+	var failed []string
+	fail := func(name string, err error) {
+		logf("[x] " + name + ": " + err.Error())
+		failed = append(failed, name)
+	}
+	// System packages in one go.
+	var pkgs []string
+	for _, t := range todo {
+		if t.Source == "package" && !contains(pkgs, t.Package) {
+			pkgs = append(pkgs, t.Package)
+		}
+	}
+	if len(pkgs) > 0 {
+		logf("==> Updating packages: " + strings.Join(pkgs, " "))
+		pm, args := "dnf", append([]string{"upgrade", "-y"}, pkgs...)
+		if _, err := exec.LookPath("dnf"); err != nil {
+			pm = "apt-get"
+			args = append([]string{"install", "-y", "--only-upgrade"}, pkgs...)
+		}
+		var err error
+		if os.Geteuid() == 0 {
+			err = c.Stream(ctx, logf, pm, args...)
+		} else {
+			err = c.Stream(ctx, logf, "sudo", append([]string{"-n", pm}, args...)...)
+		}
+		if err != nil {
+			fail("packages", err)
+		}
+	}
+	gobin := filepath.Join(home(), "go", "bin")
+	for _, t := range todo {
+		if ctx.Err() != nil {
+			return fmt.Errorf("cancelled")
+		}
+		switch t.Source {
+		case "go":
+			g := goTool()
+			if g == "" {
+				fail(t.Name, fmt.Errorf("go is not installed"))
+				continue
+			}
+			logf(fmt.Sprintf("==> %s: go install %s@%s", t.Name, t.module, t.pin))
+			cmd := []string{"env", "GOBIN=" + gobin, g, "install", t.module + "@" + t.pin}
+			if err := c.Stream(ctx, logf, cmd[0], cmd[1:]...); err != nil {
+				fail(t.Name, err)
+			}
+		case "gem":
+			logf("==> " + t.Name + ": gem update " + t.Package)
+			if err := c.Stream(ctx, logf, "gem", "update", "--no-document", t.Package); err != nil {
+				fail(t.Name, err)
+			}
+		case "pipx":
+			logf("==> " + t.Name + ": pipx upgrade " + t.Package)
+			if err := c.Stream(ctx, logf, "pipx", "upgrade", t.Package); err != nil {
+				fail(t.Name, err)
+			}
+		case "git":
+			logf("==> " + t.Name + ": git pull")
+			if err := c.Stream(ctx, logf, "git", "-C", t.dir, "pull", "--ff-only"); err != nil {
+				fail(t.Name, err)
+				continue
+			}
+			pip, req := filepath.Join(t.dir, ".venv", "bin", "pip"), filepath.Join(t.dir, "requirements.txt")
+			if _, err := os.Stat(pip); err == nil {
+				if _, err := os.Stat(req); err == nil {
+					if err := c.Stream(ctx, logf, pip, "install", "-q", "-r", req); err != nil {
+						logf("[!] " + t.Name + ": some Python packages did not update")
+					}
+				}
+			}
+		case "container":
+			logf("==> " + t.Name + ": pulling a newer image for " + t.Package)
+			if err := c.Stream(ctx, logf, "docker", "compose", "--project-directory", t.dir, "-p", t.Package, "pull"); err != nil {
+				fail(t.Name, err)
+				continue
+			}
+			if err := c.Stream(ctx, logf, "docker", "compose", "--project-directory", t.dir, "-p", t.Package, "up", "-d"); err != nil {
+				fail(t.Name, err)
+			}
+		case "data":
+			logf("==> " + t.Name)
+			var err error
+			switch t.ID {
+			case "data:geoip":
+				err = s.Geo.Update(ctx)
+			case "data:intel":
+				s.Intel.Update(ctx)
+			case "data:suricata-rules":
+				if err = c.Stream(ctx, logf, "suricata-update", "--no-test"); err == nil {
+					err = c.Stream(ctx, logf, "systemctl", "try-restart", "suricata.service")
+				}
+			case "data:nuclei-templates":
+				n := filepath.Join(gobin, "nuclei")
+				if p, e := exec.LookPath("nuclei"); e == nil {
+					n = p
+				}
+				err = c.Stream(ctx, logf, n, "-update-templates")
+			}
+			if err != nil {
+				fail(t.Name, err)
+			}
+		}
+	}
+	if installMissing {
+		logf("==> Installing the missing scanners")
+		if err := c.Stream(ctx, logf, "sh", filepath.Join(scripts, "install-recon-tools.sh"), "--yes"); err != nil {
+			fail("installing missing scanners", err)
+		}
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("these did not update: %s", strings.Join(failed, ", "))
+	}
+	logf("Done.")
+	return nil
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
