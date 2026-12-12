@@ -11,13 +11,13 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
       - name: Version drift check
         run: |
-          grep -q 'go 1.27.4' go.mod
-          grep -q 'golang:1.27.4' Dockerfile
-          grep -q 'GOVER=1.27.4' install.sh
-          grep -q '1.27.4' install.ps1
+          grep -q 'go 1.27.5' go.mod
+          grep -q 'golang:1.27.5' Dockerfile
+          grep -q 'GOVER=1.27.5' install.sh
+          grep -q '1.27.5' install.ps1
           grep -q 'Go-1.27' README.md
       - name: Format check
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
@@ -43,7 +43,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
@@ -79,7 +79,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
       - name: Build ${{ matrix.target.goos }}/${{ matrix.target.goarch }}
         env:
           CGO_ENABLED: 0
