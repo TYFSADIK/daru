@@ -85,6 +85,7 @@ func (s *Server) initWorldViewGateway() {
 			vouchForRequest(pr.Out, s.WorldViewHost, target)
 		},
 		ModifyResponse: func(resp *http.Response) error {
+			revalidateGlobeFiles(resp.Header)
 			if !isEmbedDocument(resp.Request.URL) {
 				return nil
 			}
@@ -102,6 +103,29 @@ func (s *Server) initWorldViewGateway() {
 	s.gev = g
 }
 
+// revalidateGlobeFiles makes the browser check globe files with the globe
+// before reusing them. The globe's development server marks its prebuilt
+// libraries (vue, pinia...) immutable for a year, but after a globe update
+// a library can keep its address while the code it shares changes, and a
+// browser holding the old copy loads two copies of Vue or Pinia and the app
+// fails to start. Every file carries an ETag, so a check costs one 304.
+// "private" also keeps a CDN such as Cloudflare from replacing the policy
+// with its own browser cache time, and from storing the files.
+func revalidateGlobeFiles(h http.Header) {
+	cc := strings.ToLower(h.Get("Cache-Control"))
+	switch {
+	case strings.Contains(cc, "no-store"):
+	case cc == "" || strings.Contains(cc, "immutable") || (strings.Contains(cc, "max-age=") && !strings.Contains(cc, "max-age=0")):
+		h.Set("Cache-Control", "private, no-cache")
+	case !strings.Contains(cc, "private"):
+		h.Set("Cache-Control", "private, "+h.Get("Cache-Control"))
+	}
+}
+
+// gevCacheCleared marks a browser whose cached globe files were cleared once,
+// for copies stored before revalidateGlobeFiles existed.
+const gevCacheCleared = "daru_gev_cc"
+
 type gevCtxKey struct{}
 
 var gevParentKey = gevCtxKey{}
@@ -112,7 +136,7 @@ func stripDaruCookies(r *http.Request) {
 	r.Header.Del("Cookie")
 	for _, c := range cookies {
 		switch c.Name {
-		case gevCookie, sessionCookie, csrfCookie:
+		case gevCookie, gevCacheCleared, sessionCookie, csrfCookie:
 			continue
 		}
 		r.AddCookie(c)
@@ -334,6 +358,18 @@ func (s *Server) gevEnter(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   int(gevSessionTTL.Seconds()),
 	})
+	if c, err := r.Cookie(gevCacheCleared); err != nil || c.Value != "1" {
+		w.Header().Set("Clear-Site-Data", `"cache"`)
+		http.SetCookie(w, &http.Cookie{ // #nosec G124 -- a marker, not a credential
+			Name:     gevCacheCleared,
+			Value:    "1",
+			Path:     "/",
+			HttpOnly: true,
+			Secure:   strings.HasPrefix(t.parent, "https://") || s.secureFor(r),
+			SameSite: http.SameSiteLaxMode,
+			MaxAge:   365 * 24 * 3600,
+		})
+	}
 	next := "/?embed=1"
 	if r.URL.Query().Get("full") == "1" {
 		next = "/"

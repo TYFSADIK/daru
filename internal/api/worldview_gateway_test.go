@@ -23,6 +23,9 @@ func (g *fakeGlobe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.host = r.Host
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+	if strings.HasPrefix(r.URL.Path, "/node_modules/.vite/deps/") {
+		w.Header().Set("Cache-Control", "max-age=31536000,immutable")
+	}
 	_, _ = w.Write([]byte("globe " + r.URL.RequestURI()))
 }
 
@@ -193,5 +196,47 @@ func TestWorldViewGatewayOffAndCSP(t *testing.T) {
 	csp := doJSON(h2, http.MethodGet, "/", "", nil).Header().Get("Content-Security-Policy")
 	if !strings.Contains(csp, "https://globe.example.org") {
 		t.Fatalf("frame-src misses the gateway: %s", csp)
+	}
+}
+
+func TestWorldViewGatewayRevalidatesGlobeFiles(t *testing.T) {
+	h, _, _, _ := gatewayServer(t)
+	path := issueTicket(t, h)
+	rec := gatewayGet(h, path, "", nil)
+	if rec.Header().Get("Clear-Site-Data") != `"cache"` {
+		t.Fatalf("first entry should clear the old globe files: %q", rec.Header().Get("Clear-Site-Data"))
+	}
+	var cookie string
+	marked := false
+	for _, c := range rec.Result().Cookies() {
+		switch c.Name {
+		case gevCookie:
+			cookie = c.Value
+		case gevCacheCleared:
+			marked = c.Value == "1"
+		}
+	}
+	if cookie == "" || !marked {
+		t.Fatalf("cookies: session %q, marker %v", cookie, marked)
+	}
+	// A browser already cleared once is not cleared again.
+	rec = gatewayGet(h, issueTicket(t, h), "", map[string]string{"Cookie": gevCacheCleared + "=1"})
+	if rec.Header().Get("Clear-Site-Data") != "" {
+		t.Fatal("cache cleared again")
+	}
+	// Immutable libraries become revalidated ones.
+	rec = gatewayGet(h, "/node_modules/.vite/deps/vue.js?v=1", cookie, nil)
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "private, no-cache" {
+		t.Fatalf("deps: %d %q", rec.Code, rec.Header().Get("Cache-Control"))
+	}
+	for in, want := range map[string]string{"": "private, no-cache", "no-cache": "private, no-cache", "no-store": "no-store", "max-age=0, must-revalidate": "private, max-age=0, must-revalidate"} {
+		hd := http.Header{}
+		if in != "" {
+			hd.Set("Cache-Control", in)
+		}
+		revalidateGlobeFiles(hd)
+		if got := hd.Get("Cache-Control"); got != want {
+			t.Fatalf("%q -> %q, want %q", in, got, want)
+		}
 	}
 }
