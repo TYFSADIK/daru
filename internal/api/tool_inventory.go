@@ -651,11 +651,8 @@ func (s *Server) runToolUpdates(ctx context.Context, logf func(string), todo []i
 	}
 	if len(pkgs) > 0 {
 		logf("==> Updating packages: " + strings.Join(pkgs, " "))
-		args := []string{}
-		pm := "dnf"
-		if _, err := exec.LookPath("dnf"); err == nil {
-			args = append([]string{"upgrade", "-y"}, pkgs...)
-		} else {
+		pm, args := "dnf", append([]string{"upgrade", "-y"}, pkgs...)
+		if _, err := exec.LookPath("dnf"); err != nil {
 			pm = "apt-get"
 			args = append([]string{"install", "-y", "--only-upgrade"}, pkgs...)
 		}
@@ -678,7 +675,7 @@ func (s *Server) runToolUpdates(ctx context.Context, logf func(string), todo []i
 		case "go":
 			g := goTool()
 			if g == "" {
-				fail(t.Name, fmt.Errorf("Go is not installed"))
+				fail(t.Name, fmt.Errorf("go is not installed"))
 				continue
 			}
 			logf(fmt.Sprintf("==> %s: go install %s@%s", t.Name, t.module, t.pin))
