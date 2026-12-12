@@ -618,7 +618,7 @@ the end lists what to retry (every part can also be installed later from
 
 1. **Basics.** Installs anything missing that the installer needs (`curl`,
    `git`, `openssl`, `tar`, `gzip`, `python3`) with your package manager.
-2. **Go and Daru.** Downloads Go 1.27.4 if you do not have it, checks it
+2. **Go and Daru.** Downloads Go 1.27.5 if you do not have it, checks it
    against the official SHA-256, and builds the `daru` binary.
 3. **Passwords.** Generates the admin and database passwords into
    `~/.daru/daru.env` (readable by you only). Nothing is a default password.
@@ -1127,7 +1127,7 @@ time; the binary version comes from `git describe --tags` via the Makefile.
 
 ## Running without Docker
 
-You need Go 1.27.4+ and a reachable ClickHouse.
+You need Go 1.27.5+ and a reachable ClickHouse.
 
 ```bash
 go build -o daru ./cmd/daru

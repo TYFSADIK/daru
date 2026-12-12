@@ -11,7 +11,7 @@
 # be installed later from Daru, Control center.
 #
 # Go downloads are verified against the official SHA-256 checksums published
-# at https://go.dev/dl/ for Go 1.27.4 before anything is extracted. A
+# at https://go.dev/dl/ for Go 1.27.5 before anything is extracted. A
 # checksum mismatch fails the install.
 #
 # Usage:
@@ -120,17 +120,17 @@ have_recent_go() {
   return 1
 }
 
-# Official SHA-256 checksums for Go 1.27.4, from https://go.dev/dl/.
+# Official SHA-256 checksums for Go 1.27.5, from https://go.dev/dl/.
 # If Go is bumped, update GOVER and every checksum here, plus go.mod,
 # Dockerfile, CI, install.ps1, and the README badge.
 go_sha256() {
   case "$1" in
-    linux-amd64) echo 7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840 ;;
-    linux-arm64) echo 3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92 ;;
-    linux-armv6l) echo e50964c41c6e187375387939e2f380de7250eba44e2259dfeb75c540d9d585c3 ;;
-    linux-386) echo 6ecb45737d2315acb0dbbc97ea8e13e7c19d4c796abe8d68907c40bce6f50bf7 ;;
-    darwin-amd64) echo 2b799377704ef12db39bd254995d5c348c9cc8d86562ca817724390e56c38f43 ;;
-    darwin-arm64) echo 91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4 ;;
+    linux-amd64) echo 174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;
+    linux-arm64) echo 6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;
+    linux-armv6l) echo 405cb7f96e3be002c3751cff0ee4ac18a64358e3bb7c4a33321e91efbaca8b66 ;;
+    linux-386) echo 55e419f43a03c4e560658ffc0ba28b4c7c1e0b7b609305bfc3afebf0f996e1c1 ;;
+    darwin-amd64) echo 830cfc7aa9cac957f03908131bee2a0e0e5d5b22f1596e2b5dcdd8740e1ee597 ;;
+    darwin-arm64) echo fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0 ;;
     *) return 1 ;;
   esac
 }
@@ -157,7 +157,7 @@ install_go() {
   if command -v apt-get >/dev/null 2>&1; then
     warn "Distro Go may be old; downloading the official toolchain instead"
   fi
-  GOVER=1.27.4
+  GOVER=1.27.5
   url="https://go.dev/dl/go${GOVER}.${GOOS}-${GOARCH_DL}.tar.gz"
   want=$(go_sha256 "${GOOS}-${GOARCH_DL}") || die "no pinned SHA-256 for Go on ${GOOS}-${GOARCH_DL}"
   dest="$HOME/.daru/go"
