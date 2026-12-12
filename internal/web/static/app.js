@@ -6171,7 +6171,9 @@ async function ccUpdates(body) {
   const head = el("div", { class: "toolbar", style: "gap:8px;flex-wrap:wrap;margin:0 0 12px" });
   const allBox = el("div", {});
   const wrap = el("div", {});
-  body.appendChild(head); body.appendChild(allBox); body.appendChild(wrap);
+  const toolsBox = el("div", { style: "margin-top:22px" });
+  body.appendChild(head); body.appendChild(allBox); body.appendChild(wrap); body.appendChild(toolsBox);
+  ccTools(toolsBox);
   let timer = null, refresh = false, checkedAt = null;
   const startAll = async (onlyNewer) => {
     if (!confirm(onlyNewer ? "Update every tool that has a newer version?" : "Update every installed tool, even ones that look up to date? This can take a while.")) return;
@@ -6245,6 +6247,99 @@ async function ccUpdates(body) {
     wrap.appendChild(el("p", { class: "meta" }, "The newest versions come from each project's official releases (GitHub, npm, PyPI, nodejs.org) and are checked once an hour. Updating keeps your settings, models and data."));
     clearTimeout(timer);
     timer = setTimeout(load, busy ? 2500 : 60000);
+  }
+  load();
+}
+
+// Tools: every scanner, Wi-Fi tool, container and data set Daru uses, each
+// with its version, how it was installed, the newest version and an update.
+const CC_SOURCE = { package: "system package", go: "Go", pipx: "pipx", git: "git", release: "release download", manual: "installed by hand", container: "container", data: "Daru data" };
+async function ccTools(box) {
+  let filter = sessionStorage.getItem("daru.cc.tools.filter") || "installed", q = "", refresh = false, timer = null, data = null;
+  const head = el("div", {});
+  const list = el("div", {});
+  box.append(el("h3", { class: "section-title" }, "Tools"), head, list);
+  const post = async (body, what) => {
+    try { await API.post("/api/control/tools/update", body); toast(what + ": running in the background.", "info"); setTimeout(load, 800); }
+    catch (ex) { toast(ex.message, "error"); }
+  };
+  function draw() {
+    if (!data) return;
+    const tools = data.tools || [];
+    const job = data.job;
+    const busy = job && job.running;
+    const installed = tools.filter((t) => t.installed);
+    const newer = installed.filter((t) => t.available === "yes" && t.can_update);
+    const missing = tools.filter((t) => !t.installed && t.kind === "scanner");
+    head.innerHTML = "";
+    if (!data.gate.allowed) head.appendChild(el("div", { class: "notice" }, data.gate.why + " Package, Go, pipx and git updates of scanners wait for that; Daru's own data can always be refreshed."));
+    const search = el("input", { type: "search", placeholder: "Find a tool", "aria-label": "Find a tool", value: q });
+    search.addEventListener("input", () => { q = search.value.trim().toLowerCase(); drawList(); });
+    const chips = [["installed", `Installed (${installed.length})`], ["newer", `Newer version (${installed.filter((t) => t.available === "yes").length})`], ["missing", `Not installed (${tools.filter((t) => !t.installed).length})`], ["all", `All (${tools.length})`]];
+    head.appendChild(el("div", { class: "toolbar", style: "gap:8px;flex-wrap:wrap;margin:0 0 10px" },
+      el("button", { class: "btn-primary btn-sm", disabled: busy || !newer.length ? "" : null, onclick: () => { if (confirm(`Update ${newer.length} tools to their newest version?`)) post({ all_newer: true }, "Updating tools"); } }, newer.length ? `Update ${newer.length} tools with a newer version` : "No tool updates waiting"),
+      data.gate.allowed && missing.length ? el("button", { class: "btn-ghost btn-sm", disabled: busy ? "" : null, onclick: () => { if (confirm(`Install the ${missing.length} missing scanners? Use them only on systems you own or may test.`)) post({ install_missing: true }, "Installing scanners"); } }, `Install ${missing.length} missing scanners`) : null,
+      el("button", { class: "btn-ghost btn-sm", onclick: () => { refresh = true; load(); } }, "Check tools again"),
+      search));
+    head.appendChild(el("div", { class: "wv-chips", style: "margin-bottom:10px" }, ...chips.map(([id, label]) =>
+      el("button", { type: "button", class: "wv-chip" + (filter === id ? " on" : ""), onclick: () => { filter = id; sessionStorage.setItem("daru.cc.tools.filter", id); draw(); } }, label))));
+    if (job) {
+      const pct = Math.round((job.progress || 0) * 100);
+      const bar = el("div", { class: "cc-bar" }, el("div", { class: "cc-bar-fill" }));
+      bar.firstChild.style.width = (job.running ? Math.max(pct, 3) : 100) + "%";
+      if (!job.running && !job.ok) bar.classList.add("cc-bad");
+      const logBox = el("pre", { class: "mono cc-log", style: "display:none;max-height:320px;overflow:auto" });
+      head.appendChild(el("div", { class: "card cc-card", style: "margin-bottom:12px" },
+        el("div", { class: "cc-head" }, el("b", {}, "Tool updates"), el("span", { class: "badge " + (job.running ? "sev-medium" : job.ok ? "sev-low" : "sev-high") }, job.running ? "working" : job.ok ? "finished" : "had problems"), el("span", { class: "meta" }, "started " + new Date(job.started).toLocaleString())),
+        bar, job.message ? el("div", { class: "mono meta cc-msg" }, job.message) : null,
+        el("div", { class: "toolbar", style: "gap:6px;margin-top:8px" },
+          job.running ? el("button", { class: "btn-ghost btn-sm", onclick: async () => { try { await API.post("/api/control/jobs/" + encodeURIComponent(job.id) + "/cancel", {}); load(); } catch (ex) { toast(ex.message, "error"); } } }, "Stop") : null,
+          el("button", { class: "btn-ghost btn-sm", onclick: async () => {
+            logBox.style.display = logBox.style.display === "none" ? "block" : "none";
+            if (logBox.style.display === "block") { try { const l = await API.get("/api/control/c/tools/logs"); logBox.textContent = (l.job || "").trim().split("\n").slice(-300).join("\n") || "No log yet."; logBox.scrollTop = logBox.scrollHeight; } catch (ex) { logBox.textContent = ex.message; } }
+          } }, "Show the log")), logBox));
+    }
+    drawList();
+  }
+  function drawList() {
+    list.innerHTML = "";
+    const busy = data.job && data.job.running;
+    const shown = (data.tools || []).filter((t) => (filter === "all" || (filter === "installed" && t.installed) || (filter === "missing" && !t.installed) || (filter === "newer" && t.installed && t.available === "yes"))
+      && (!q || `${t.name} ${t.binary || ""} ${t.package || ""} ${t.group}`.toLowerCase().includes(q)));
+    if (!shown.length) { list.appendChild(el("div", { class: "empty" }, "No tools match.")); return; }
+    const groups = new Map();
+    for (const t of shown) { if (!groups.has(t.group)) groups.set(t.group, []); groups.get(t.group).push(t); }
+    for (const [g, ts] of groups) {
+      const rows = ts.map((t) => {
+        const status = !t.installed ? el("span", { class: "badge sev-info" }, "not installed")
+          : t.available === "yes" ? el("span", { class: "badge sev-medium" }, "newer version")
+          : t.available === "no" ? el("span", { class: "badge sev-low" }, "up to date")
+          : el("span", { class: "badge sev-info" }, t.kind === "data" ? "fresh data" : "can't tell");
+        const action = !t.installed ? (t.kind === "wifi" ? el("span", { class: "meta" }, "Install it on the Wi-Fi analysis page") : t.kind === "scanner" ? el("span", { class: "meta" }, "Installed with the missing scanners") : null)
+          : t.can_update ? el("button", { class: (t.available === "yes" ? "btn-primary" : "btn-ghost") + " btn-sm", disabled: busy ? "" : null, onclick: () => post({ ids: [t.id] }, t.name) }, t.kind === "data" ? "Refresh" : t.kind === "container" ? "Pull and restart" : "Update")
+          : null;
+        return el("tr", {},
+          el("td", {}, el("b", {}, t.name), t.binary && t.binary !== t.name ? el("span", { class: "meta mono" }, t.binary) : null),
+          el("td", { class: "mono" }, t.version || "-"),
+          el("td", { class: "mono" }, t.latest || "-"),
+          el("td", {}, el("span", { class: "meta" }, CC_SOURCE[t.source] || (t.installed ? "-" : "")), t.package && t.source !== "data" ? el("span", { class: "meta mono" }, t.package) : null),
+          el("td", {}, status),
+          el("td", {}, action, t.why && t.installed && t.why.length < 110 ? el("span", { class: "meta" }, t.why) : null, t.note ? el("span", { class: "meta" }, t.note) : null));
+      });
+      list.appendChild(el("details", { class: "cc-more", open: "" }, el("summary", {}, `${g} (${ts.length})`),
+        el("div", { class: "table-wrap" }, el("table", { class: "cc-up-table" },
+          el("thead", {}, el("tr", {}, ...["Tool", "Installed", "Newest", "From", "Status", ""].map((h) => el("th", {}, h)))), el("tbody", {}, ...rows)))));
+    }
+  }
+  async function load() {
+    if (!document.body.contains(list)) { clearTimeout(timer); return; }
+    if (!data || refresh) { list.innerHTML = ""; list.appendChild(el("div", { class: "empty" }, "Looking at every tool (the first check asks the package manager and can take a minute)...")); }
+    try { data = await API.get("/api/control/tools" + (refresh ? "?refresh=1" : "")); }
+    catch (ex) { list.innerHTML = ""; list.appendChild(el("div", { class: "empty" }, ex.message)); return; }
+    refresh = false;
+    draw();
+    clearTimeout(timer);
+    timer = setTimeout(load, data.job && data.job.running ? 3000 : 120000);
   }
   load();
 }

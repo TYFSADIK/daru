@@ -16,6 +16,22 @@ install)
   (cd "$tmp" && grep " $file\$" SHASUMS256.txt | sha256sum -c -) || die "Node.js checksum mismatch"
   rm -rf "$DIR.new"; mkdir -p "$DIR.new"
   tar -xJf "$tmp/$file" -C "$DIR.new" --strip-components=1
+  # Programs installed with npm -g (OpenClaw) live inside this folder: carry
+  # them, and their commands, over to the new Node.js.
+  if [ -d "$DIR/lib/node_modules" ]; then
+    for m in "$DIR"/lib/node_modules/* "$DIR"/lib/node_modules/@*/*; do
+      [ -e "$m" ] || continue
+      rel=${m#"$DIR"/lib/node_modules/}
+      case "$rel" in npm | corepack | @*/) continue ;; esac
+      [ -e "$DIR.new/lib/node_modules/$rel" ] && continue
+      mkdir -p "$(dirname "$DIR.new/lib/node_modules/$rel")"
+      cp -a "$m" "$DIR.new/lib/node_modules/$rel"
+    done
+    for b in "$DIR"/bin/*; do
+      n=$(basename "$b")
+      [ -L "$b" ] && [ ! -e "$DIR.new/bin/$n" ] && cp -a "$b" "$DIR.new/bin/$n"
+    done
+  fi
   rm -rf "$DIR"; mv "$DIR.new" "$DIR"
   for b in node npm npx; do ln -sf "$DIR/bin/$b" "$BIN/$b"; done
   say "Node.js $("$DIR/bin/node" --version) installed"

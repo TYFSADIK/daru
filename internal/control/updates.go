@@ -167,10 +167,14 @@ func (c *Center) Updates(ctx context.Context, refresh bool) []Update {
 		comp := Find(st.ID)
 		if comp.Script == "" {
 			u.RootCmd = comp.RootCmd
-			u.CanUpdate = st.Installed && isRoot()
+			u.CanUpdate = st.Installed && isRoot() && st.ID != "recon"
 			if st.Installed {
 				u.Version = c.rootVersion(ctx, st.ID)
 				u.Note = "Updated through the system's package manager."
+				if st.ID == "recon" {
+					u.Note = "Each scanner is listed under Tools below, with its own version and update."
+					u.RootCmd = ""
+				}
 				if age := suricataRulesAge(); st.ID == "suricata" && age != "" {
 					u.Note += " " + age + "."
 				}
@@ -223,8 +227,6 @@ func (c *Center) rootUpdate(ctx context.Context, logf func(string), comp *Compon
 		}
 		logf("==> Restarting the monitor")
 		return c.stream(ctx, logf, "systemctl", "try-restart", "suricata.service")
-	case "recon":
-		return c.stream(ctx, logf, "sh", c.dir+"/install-recon-tools.sh", "--yes")
 	}
 	return fmt.Errorf("nothing to update for %s", comp.Name)
 }
@@ -317,3 +319,37 @@ func (c *Center) DaruLatest(ctx context.Context) string {
 
 // LastJob is the newest job of a component, or of "all" for Update all.
 func (c *Center) LastJob(comp string) *Job { return c.lastJob(comp) }
+
+// StartJob runs fn as a background job under comp, shown with the others.
+func (c *Center) StartJob(comp, action string, fn func(ctx context.Context, logf func(string)) error) (*Job, error) {
+	return c.startJob(comp, action, func(ctx context.Context, j *Job, logf func(string)) error { return fn(ctx, logf) })
+}
+
+// Stream runs a program for a job, its output going to the job's log.
+func (c *Center) Stream(ctx context.Context, logf func(string), name string, args ...string) error {
+	return c.stream(ctx, logf, name, args...)
+}
+
+// Run runs a program and returns its output.
+func (c *Center) Run(ctx context.Context, timeout time.Duration, name string, args ...string) (string, error) {
+	return c.run(ctx, timeout, name, args...)
+}
+
+// Busy reports whether any job is running.
+func (c *Center) Busy() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, j := range c.jobs {
+		if j.Running {
+			return true
+		}
+	}
+	return false
+}
+
+// CompareVersions tells whether latest is an update over installed: "yes",
+// "no", or "" when either is unknown.
+func CompareVersions(installed, latest string) string { return compare("", installed, latest) }
+
+// ScriptDir is where the component scripts are written.
+func (c *Center) ScriptDir() string { return c.dir }

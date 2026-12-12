@@ -22,6 +22,8 @@ func (s *Server) registerControl(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/control/c/{id}/{action}", a(s.handleControlAct))
 	mux.HandleFunc("GET /api/control/updates", a(s.handleControlUpdates))
 	mux.HandleFunc("POST /api/control/update-all", a(s.handleControlUpdateAll))
+	mux.HandleFunc("GET /api/control/tools", a(s.handleToolInventory))
+	mux.HandleFunc("POST /api/control/tools/update", a(s.handleToolUpdate))
 	mux.HandleFunc("GET /api/control/c/{id}/logs", a(s.handleControlLogs))
 	mux.HandleFunc("GET /api/control/c/{id}/settings", a(s.handleControlSettings))
 	mux.HandleFunc("PUT /api/control/c/{id}/settings", a(s.handleControlSettingsPut))
