@@ -39,9 +39,10 @@ uninstall)
   say "vLLM removed (downloaded models stay in ~/.cache/huggingface)"
   ;;
 version) [ -x "$DIR/bin/python" ] && "$DIR/bin/python" -c 'import importlib.metadata as m; print(m.version("vllm"))' 2>/dev/null ;;
+latest) curl -fsSL -m 20 https://pypi.org/pypi/vllm/json | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])' ;;
 status)
   [ -x "$DIR/bin/vllm" ] && echo installed=yes || echo installed=no
   unit_status vllm
   ;;
-*) die "usage: $0 install|uninstall|status|version" ;;
+*) die "usage: $0 install|uninstall|status|version|latest" ;;
 esac

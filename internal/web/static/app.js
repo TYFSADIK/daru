@@ -1789,6 +1789,54 @@ const wvSun = (la, lo, when = new Date()) => {
   return { elev, solar: `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`, phase: elev > 6 ? "Daylight" : elev > -6 ? (solarMin < 720 ? "Dawn" : "Dusk") : elev > -18 ? "Twilight" : "Night" };
 };
 
+// Daru's map layers inside the globe (worldview-daru.js). [id, name, what it shows]
+const WV_OVERLAYS = [
+  ["places", "Place names and borders", "Countries, cities, towns and neighbourhoods"],
+  ["roads", "Roads and road names", "Highways and streets, with their names as you zoom in"],
+  ["streets", "Street names, detailed", "Every street, and house numbers up close (OpenStreetMap)"],
+  ["dark-labels", "Light labels", "White labels that read on dark maps"],
+  ["rail", "Railways", "Rail lines, stations, trams and metros (OpenRailwayMap)"],
+  ["sea", "Sea marks", "Buoys, lighthouses and harbour marks (OpenSeaMap)"],
+  ["hillshade", "Relief shading", "Shades hills and mountains"],
+];
+const WV_MAP_STYLES = [
+  ["", "Satellite", "The base map below (Esri satellite unless changed)"],
+  ["clarity", "Satellite, sharper", "Esri Clarity: the sharpest, most recent Esri photos"],
+  ["s2", "Sentinel-2 2023", "Cloud-free satellite picture of the whole Earth, 2023"],
+  ["nasa", "NASA, yesterday", "The planet as a NASA satellite saw it yesterday, clouds and all"],
+  ["night", "Earth at night", "City lights from space (NASA Black Marble)"],
+  ["esri-streets", "Street map", "Streets and names, like a road atlas (Esri)"],
+  ["voyager", "Voyager", "Clean, colourful street map (CARTO, OpenStreetMap)"],
+  ["osm", "OpenStreetMap", "The standard OpenStreetMap: the most detail"],
+  ["hot", "Humanitarian", "OpenStreetMap with buildings, water and services"],
+  ["esri-topo", "Topographic", "Terrain, contours, parks and roads (Esri)"],
+  ["opentopo", "OpenTopoMap", "Hiking-style map with contour lines"],
+  ["cyclosm", "Cycling", "Bike lanes, routes and paths (CyclOSM)"],
+  ["esri-natgeo", "National Geographic", "Classic atlas style"],
+  ["esri-ocean", "Ocean floor", "Depths and shapes of the sea floor"],
+  ["light", "Light", "Pale, quiet map that lets data stand out"],
+  ["dark", "Dark", "Dark, quiet map for the night looks"],
+];
+const WV_OVERLAY_IDS = new Set(WV_OVERLAYS.map((o) => o[0]));
+// Weather codes (WMO) in words.
+const WV_WMO = { 0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Overcast", 45: "Fog", 48: "Freezing fog", 51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle", 56: "Freezing drizzle", 57: "Freezing drizzle", 61: "Light rain", 63: "Rain", 65: "Heavy rain", 66: "Freezing rain", 67: "Freezing rain", 71: "Light snow", 73: "Snow", 75: "Heavy snow", 77: "Snow grains", 80: "Light showers", 81: "Showers", 82: "Violent showers", 85: "Snow showers", 86: "Heavy snow showers", 95: "Thunderstorm", 96: "Thunderstorm with hail", 99: "Thunderstorm with heavy hail" };
+const wvAqi = (v) => v == null ? "" : v <= 50 ? "Good" : v <= 100 ? "Moderate" : v <= 150 ? "Unhealthy for sensitive groups" : v <= 200 ? "Unhealthy" : v <= 300 ? "Very unhealthy" : "Hazardous";
+const wvDMS = (v, pos, neg) => { const a = Math.abs(v), d = Math.floor(a), m = Math.floor((a - d) * 60), sec = ((a - d) * 60 - m) * 60; return `${d}°${String(m).padStart(2, "0")}′${sec.toFixed(1).padStart(4, "0")}″${v >= 0 ? pos : neg}`; };
+// A camera that shows a point at the centre of the screen: straight down
+// from far away, tilted from close by (stepping back so the point stays in view).
+const wvFrame = (name, lat, lon, alt) => {
+  if (alt >= 60000) return [name, lat, lon, alt, 0, -90];
+  const pitch = -55, back = alt / Math.tan(wvRad(-pitch)) / 1000;
+  const [la, lo] = wvMove(lat, lon, 180, back);
+  return [name, la, lo, alt, 0, pitch];
+};
+// Height that fits a bounding box [south, north, west, east].
+const wvFitAlt = (bb) => {
+  if (!bb || bb.length !== 4) return 2500;
+  const h = (bb[1] - bb[0]) * 111, w = Math.abs(bb[3] - bb[2]) * 111 * Math.cos(wvRad((bb[0] + bb[1]) / 2));
+  return Math.min(8000000, Math.max(600, Math.max(h, w) * 1000 * 1.8));
+};
+
 async function renderWorldView(view) {
   view.appendChild(pageHead("World view", "God's Eye View: a live 3D globe of public signals, inside Daru"));
   let info;
@@ -1873,11 +1921,23 @@ async function renderWorldView(view) {
     recent: load("daru.wv.recent", []).filter((p) => Array.isArray(p) && p.length >= 4),
     favs: load("daru.wv.favs", []).filter((p) => Array.isArray(p) && p.length >= 4),
     height: localStorage.getItem("daru.wv.height") || "tall",
+    overlays: load("daru.wv.overlays", ["places", "roads"]).filter((id) => WV_OVERLAY_IDS.has(id)),
+    mapStyle: WV_MAP_STYLES.some((m) => m[0] === localStorage.getItem("daru.wv.mapstyle")) ? localStorage.getItem("daru.wv.mapstyle") : "",
+    styleOpacity: Math.min(1, Math.max(0.1, Number(localStorage.getItem("daru.wv.mapstyle.op") || 1))),
+    labelOpacity: Math.min(1, Math.max(0.2, Number(localStorage.getItem("daru.wv.labels.op") || 1))),
+    pick: localStorage.getItem("daru.wv.pick") !== "0",
+    units: localStorage.getItem("daru.wv.units") === "us" ? "us" : "metric",
+    live: null, // the globe's own camera, as it reports it
+    exploreAt: null, // the point What's here describes
+    ovOK: null, // whether the globe has Daru's map layers
   };
   const persist = () => {
     store("daru.wv.layers", [...S.layers]); localStorage.setItem("daru.wv.style", S.style); localStorage.setItem("daru.wv.map", S.map);
     store("daru.wv.cam", S.cam); store("daru.wv.marks", S.marks); store("daru.wv.net", S.net); store("daru.wv.saved", S.saved);
     store("daru.wv.recent", S.recent); store("daru.wv.favs", S.favs);
+    store("daru.wv.overlays", S.overlays); localStorage.setItem("daru.wv.mapstyle", S.mapStyle);
+    localStorage.setItem("daru.wv.mapstyle.op", String(S.styleOpacity)); localStorage.setItem("daru.wv.labels.op", String(S.labelOpacity));
+    localStorage.setItem("daru.wv.pick", S.pick ? "1" : "0"); localStorage.setItem("daru.wv.units", S.units);
   };
 
   // --- the globe frame, its status and activity log ---
@@ -1897,7 +1957,7 @@ async function renderWorldView(view) {
     : S.street ? `street photos (${S.street.provider || "any source"})`
     : `${S.cam.name || "custom spot"} · ${wvFmtAlt(S.cam.alt)} · ${wvCompass(S.cam.heading)} · tilt ${S.cam.pitch}°`;
   const drawSummary = () => {
-    const mapName = (WV_MAPS.find((m) => m[0] === S.map) || WV_MAPS[0])[1];
+    const mapName = S.mapStyle ? (WV_MAP_STYLES.find((m) => m[0] === S.mapStyle) || ["", "map"])[1] : (WV_MAPS.find((m) => m[0] === S.map) || WV_MAPS[0])[1];
     const styleName = (WV_STYLES.find((s) => s[0] === S.style) || WV_STYLES[0])[1];
     summary.textContent = `${S.layers.size} layer${S.layers.size === 1 ? "" : "s"} · ${styleName} · ${mapName} · ${camText()} · ${S.marks.length} mark${S.marks.length === 1 ? "" : "s"}${conn.show ? " + network" : ""}`;
   };
@@ -1924,6 +1984,30 @@ async function renderWorldView(view) {
     setStatus("busy", "Applying: " + why + "...");
     frame.contentWindow.postMessage({ type: "gev:view", id, fresh: true, view: buildView() }, base.origin);
   };
+  // Daru's map layers travel in their own message, so changing them never
+  // moves the camera.
+  let ovTimer = null;
+  const sendOverlays = (why) => {
+    persist(); drawSummary();
+    clearTimeout(ovTimer);
+    ovTimer = setTimeout(() => {
+      if (!ready) return;
+      const id = "daru-ov-" + ++seq;
+      pending.set(id, why || "map layers");
+      frame.contentWindow.postMessage({ type: "gev:overlays", id, pick: S.pick,
+        style: S.mapStyle ? { id: S.mapStyle, opacity: S.styleOpacity } : null,
+        overlays: S.overlays.map((o) => ({ id: o, opacity: S.labelOpacity })) }, base.origin);
+      // A globe without Daru's layers never answers.
+      setTimeout(() => {
+        if (!pending.has(id)) return;
+        pending.delete(id);
+        if (S.ovOK === true) return;
+        S.ovOK = false;
+        log("This globe has no Daru map layers yet: update God's Eye View in Control center", "warn");
+        if (tab === "look") renderTab();
+      }, 8000);
+    }, 120);
+  };
   // Quick clicks are gathered into one view.
   let whyQueue = [];
   apply = (why) => {
@@ -1940,7 +2024,29 @@ async function renderWorldView(view) {
     if (!document.body.contains(frame)) { window.removeEventListener("message", onMsg); return; }
     if (e.source !== frame.contentWindow || e.origin !== base.origin) return;
     const d = e.data || {};
-    if (d.type === "gev:ready") { ready = true; setStatus("ok", "Live"); log("Globe ready", "ok"); send("start"); }
+    if (d.type === "gev:ready") { ready = true; setStatus("ok", "Live"); log("Globe ready", "ok"); send("start"); sendOverlays("map layers"); }
+    if (d.type === "gev:overlays-applied") {
+      const why = pending.get(d.id); pending.delete(d.id);
+      const first = S.ovOK !== true; S.ovOK = true;
+      if (d.unknown && d.unknown.length) log("Map layers the globe does not know: " + d.unknown.join(", ") + " (update God's Eye View)", "warn");
+      else if (why) log(why + ": done", "ok");
+      if (first && tab === "look") renderTab();
+    }
+    if (d.type === "gev:camera" && Number.isFinite(d.lat) && Number.isFinite(d.lon)) {
+      S.live = { lat: d.lat, lon: d.lon, alt: d.alt, heading: d.heading, pitch: d.pitch, center: d.center || null };
+      // Keep the panel's camera where the person moved the globe, so the
+      // next change does not fly back.
+      const moved = wvDistKm(S.cam.lat, S.cam.lon, d.lat, d.lon) > Math.max(0.3, (d.alt || 0) / 1000 * 0.05) || Math.abs((d.alt || 0) - S.cam.alt) > S.cam.alt * 0.1;
+      if (moved && !S.follow && !S.street && Number.isFinite(d.alt) && !pending.size) {
+        S.cam = { name: "Custom spot", lat: Math.round(d.lat * 1e5) / 1e5, lon: Math.round(d.lon * 1e5) / 1e5, alt: Math.round(Math.min(WV_ALT_MAX, Math.max(WV_ALT_MIN, d.alt))), heading: Math.round(((d.heading % 360) + 360) % 360), pitch: Math.round(Math.min(0, Math.max(-90, d.pitch))) };
+        persist(); drawSummary();
+      }
+    }
+    if (d.type === "gev:click" && Number.isFinite(d.lat) && Number.isFinite(d.lon)) {
+      S.exploreAt = { kind: "click", lat: d.lat, lon: d.lon, name: "" };
+      if (tab === "explore") renderTab();
+      else { const tb = tabBar.querySelector('[data-tab="explore"]'); if (tb) tb.textContent = "What's here ●"; }
+    }
     if (d.type === "gev:view-applied") {
       const why = pending.get(d.id) || "view"; pending.delete(d.id);
       if (d.ok) { setStatus("ok", "Live · " + why); log(why + ": done", "ok"); return; }
@@ -1971,14 +2077,15 @@ async function renderWorldView(view) {
   };
 
   // --- tabs ---
-  const TABS = [["layers", "Layers"], ["places", "Places"], ["camera", "Camera"], ["look", "Look & map"], ["track", "Track"], ["marks", "Marks"], ["network", "My network"], ["saved", "Saved"], ["activity", "Activity"]];
+  const TABS = [["layers", "Layers"], ["places", "Places"], ["explore", "What's here"], ["camera", "Camera"], ["look", "Look & map"], ["track", "Track"], ["marks", "Marks"], ["network", "My network"], ["saved", "Saved"], ["activity", "Activity"]];
   let tab = TABS.some((t) => t[0] === localStorage.getItem("daru.wv.tab")) ? localStorage.getItem("daru.wv.tab") : "layers";
   const tabBar = el("div", { class: "wv-tabs", role: "tablist" });
   const tabBody = el("div", { class: "wv-tab-body" });
   const renderTab = () => {
     tabBar.querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b.dataset.tab === tab); b.setAttribute("aria-selected", b.dataset.tab === tab ? "true" : "false"); });
     tabBody.innerHTML = "";
-    ({ layers: tabLayers, places: tabPlaces, camera: tabCamera, look: tabLook, track: tabTrack, marks: tabMarks, network: tabNetwork, saved: tabSaved, activity: tabActivity })[tab](tabBody);
+    if (tab === "explore") { const tb = tabBar.querySelector('[data-tab="explore"]'); if (tb) tb.textContent = "What's here"; }
+    ({ layers: tabLayers, places: tabPlaces, explore: tabExplore, camera: tabCamera, look: tabLook, track: tabTrack, marks: tabMarks, network: tabNetwork, saved: tabSaved, activity: tabActivity })[tab](tabBody);
   };
   for (const [id, label] of TABS) {
     const b = el("button", { type: "button", role: "tab", "data-tab": id, onclick: () => { tab = id; localStorage.setItem("daru.wv.tab", id); renderTab(); } }, label);
@@ -2029,7 +2136,7 @@ async function renderWorldView(view) {
   const placeChip = (p, title) => chip(p[0], S.cam.name === p[0] && !S.follow && !S.street, () => { goPlace(p); renderTab(); }, title);
   function tabPlaces(b) {
     // Search across every place, or type coordinates.
-    const q = input({ type: "search", placeholder: `Search ${WV_ALL_PLACES.length} places or type coordinates`, "aria-label": "Search places", class: "wv-search" });
+    const q = input({ type: "search", placeholder: `Search ${WV_ALL_PLACES.length} places, any address, or coordinates`, "aria-label": "Search places", class: "wv-search" });
     q.value = sessionStorage.getItem("daru.wv.placeq") || "";
     const hits = el("div", { class: "wv-chips" });
     const drawHits = () => {
@@ -2041,10 +2148,11 @@ async function renderWorldView(view) {
       if (c) hits.appendChild(chip(`Fly to ${c[0].toFixed(3)}, ${c[1].toFixed(3)}`, false, () => { goPlace([`${c[0].toFixed(3)}, ${c[1].toFixed(3)}`, c[0], c[1], 60000]); renderTab(); }));
       const found = WV_ALL_PLACES.filter((x) => `${x.p[0]} ${x.group}`.toLowerCase().includes(t)).slice(0, 40);
       found.forEach((x) => hits.appendChild(placeChip(x.p, x.group)));
-      if (!found.length && !c) hits.appendChild(el("span", { class: "meta" }, "No place matches. Try coordinates, or a place name in Marks (the globe looks names up itself)."));
+      if (t.length >= 2 && !c) hits.appendChild(chip(`Search the whole map for "${q.value.trim()}"`, false, searchMap, "Any city, address, street, shop or landmark (OpenStreetMap)"));
     };
     q.addEventListener("input", drawHits);
-    q.addEventListener("keydown", (e) => { if (e.key === "Enter") { const p = wvFindPlace(q.value); if (p) { goPlace(p); renderTab(); } } });
+    const searchMap = () => { sessionStorage.setItem("daru.wv.exq", q.value.trim()); sessionStorage.setItem("daru.wv.exgo", "1"); tab = "explore"; localStorage.setItem("daru.wv.tab", tab); renderTab(); };
+    q.addEventListener("keydown", (e) => { if (e.key === "Enter") { const p = wvFindPlace(q.value); if (p) { goPlace(p); renderTab(); } else if (q.value.trim().length >= 2) searchMap(); } });
     drawHits();
     const surprise = () => { const x = WV_ALL_PLACES[Math.floor(Math.random() * WV_ALL_PLACES.length)]; goPlace(x.p, "surprise: " + x.p[0]); renderTab(); };
     const here = { name: S.cam.name || "Spot", lat: S.cam.lat, lon: S.cam.lon };
@@ -2169,6 +2277,202 @@ async function renderWorldView(view) {
 
   // Camera: height, heading, tilt, spin.
   let spinTimer = null;
+  // What's here: search the whole map by name, and everything known about a spot.
+  let exResults = null; // the last search, kept across redraws
+  const exCache = new Map();
+  let exSeq = 0;
+  const kindText = (p) => {
+    const t = (p.type || p.category || "").replace(/_/g, " ");
+    return t && t !== "yes" ? t : (p.category || "place").replace(/_/g, " ");
+  };
+  const metric = () => S.units === "metric";
+  const fT = (c) => c == null ? "-" : metric() ? `${Math.round(c)}°C` : `${Math.round(c * 9 / 5 + 32)}°F`;
+  const fV = (k) => k == null ? "-" : metric() ? `${Math.round(k)} km/h` : `${Math.round(k * 0.6214)} mph`;
+  const fMM = (m) => m == null ? "-" : metric() ? `${m} mm` : `${(m / 25.4).toFixed(2)} in`;
+  const fM = (m) => m == null ? "-" : metric() ? (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`) : (m >= 1609 ? `${(m / 1609.34).toFixed(1)} mi` : `${Math.round(m * 3.281)} ft`);
+  const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener noreferrer" }, text);
+  const kv = (rows) => el("div", { class: "wv-kv" }, ...rows.filter((r) => r && r[1] != null && r[1] !== "").flatMap(([k, v]) => [el("span", {}, k), typeof v === "string" || typeof v === "number" ? el("b", {}, String(v)) : v]));
+  const pinAt = (name, lat, lon) => {
+    if (S.marks.length >= WV_MAX_MARKS) { toast("The globe draws at most 24 marks. Remove one first.", "error"); return; }
+    S.marks.push({ type: "pin", color: "amber", label: name || `${lat.toFixed(4)}, ${lon.toFixed(4)}`, latitude: lat, longitude: lon }); apply("pin " + (name || "spot"));
+  };
+  const centreOfView = () => S.live && S.live.center ? { kind: "centre", lat: S.live.center.lat, lon: S.live.center.lon, name: "" }
+    : { kind: "centre", lat: S.cam.lat, lon: S.cam.lon, name: S.cam.name === "Custom spot" ? "" : S.cam.name };
+  function tabExplore(b) {
+    const q = input({ type: "search", placeholder: "Any city, address, street, shop or landmark", "aria-label": "Search the whole map", class: "wv-search" });
+    q.value = sessionStorage.getItem("daru.wv.exq") || "";
+    const results = el("div", { class: "wv-results" });
+    const flyTo = (p) => {
+      goPlace(wvFrame(p.name, p.lat, p.lon, wvFitAlt(p.bbox)), "Go to " + p.name);
+      S.exploreAt = { kind: "search", lat: p.lat, lon: p.lon, name: p.name, place: p };
+      renderTab();
+    };
+    const drawResults = () => {
+      results.innerHTML = "";
+      if (!exResults) return;
+      if (exResults.error) { results.appendChild(el("p", { class: "meta" }, exResults.error)); return; }
+      if (exResults.busy) { results.appendChild(el("p", { class: "meta" }, "Searching...")); return; }
+      if (!exResults.items.length) { results.appendChild(el("p", { class: "meta" }, `Nothing found for "${exResults.q}". Add the city or country, for example "Gulshan Avenue, Dhaka".`)); return; }
+      for (const p of exResults.items) {
+        results.appendChild(el("div", { class: "wv-result" + (S.exploreAt && S.exploreAt.place === p ? " on" : "") },
+          el("div", { class: "wv-result-text" }, el("b", {}, p.name), " ", el("span", { class: "badge sev-info" }, kindText(p)), el("div", { class: "meta" }, p.display)),
+          el("div", { class: "wv-row-flex" },
+            button("Fly there", () => flyTo(p), "btn-primary btn-sm"),
+            button("Details", () => { S.exploreAt = { kind: "search", lat: p.lat, lon: p.lon, name: p.name, place: p }; renderTab(); }),
+            button("Pin", () => pinAt(p.name, p.lat, p.lon)))));
+      }
+      results.appendChild(el("p", { class: "meta" }, exResults.attribution || ""));
+    };
+    const search = async () => {
+      const text = q.value.trim();
+      sessionStorage.setItem("daru.wv.exq", text);
+      if (text.length < 2) { exResults = null; drawResults(); return; }
+      const c = wvParseCoords(text);
+      if (c) { S.exploreAt = { kind: "coords", lat: c[0], lon: c[1], name: "" }; goPlace(wvFrame(`${c[0].toFixed(4)}, ${c[1].toFixed(4)}`, c[0], c[1], 3000)); renderTab(); return; }
+      exResults = { q: text, busy: true }; drawResults();
+      try {
+        const r = await API.get("/api/worldview/geo/search?q=" + encodeURIComponent(text));
+        exResults = { q: text, items: r.results || [], attribution: r.attribution };
+      } catch (ex) { exResults = { q: text, error: ex.message }; }
+      if (document.body.contains(results)) drawResults();
+      // A single clear answer flies straight there.
+      if (exResults.items && exResults.items.length === 1) flyTo(exResults.items[0]);
+    };
+    q.addEventListener("keydown", (e) => { if (e.key === "Enter") search(); });
+    b.appendChild(section("Search the whole map", el("div", { class: "wv-row-flex" }, q, button("Search", search, "btn-primary btn-sm")), results,
+      el("p", { class: "meta" }, "Finds countries, cities, neighbourhoods, streets, addresses, shops, schools, hospitals, airports and landmarks anywhere, from OpenStreetMap. Coordinates work too.")));
+    drawResults();
+    if (sessionStorage.getItem("daru.wv.exgo") === "1") { sessionStorage.removeItem("daru.wv.exgo"); search(); }
+
+    const at = S.exploreAt || centreOfView();
+    const units = select([["metric", "Metric (°C, km)"], ["us", "US (°F, miles)"]], S.units, (v) => { S.units = v; persist(); renderTab(); });
+    b.appendChild(section("Which spot",
+      el("p", {}, at.kind === "click" ? "The spot you clicked on the globe." : at.kind === "search" ? "The place you searched for." : at.kind === "coords" ? "The coordinates you typed." : "The centre of the view."),
+      el("div", { class: "wv-row-flex" },
+        button("Use the centre of the view", () => { S.exploreAt = centreOfView(); renderTab(); }),
+        S.pick ? el("span", { class: "meta" }, "Or click anywhere on the globe.") : button("Let clicks on the globe pick a spot", () => { S.pick = true; sendOverlays("click to explore on"); renderTab(); }),
+        units)));
+    const box = el("div", { class: "wv-sec wv-details-box" }, el("p", { class: "meta" }, "Looking it up..."));
+    b.appendChild(box);
+    const alt = S.live && Number.isFinite(S.live.alt) ? S.live.alt : S.cam.alt;
+    const zoom = at.kind === "search" ? 18 : alt < 3000 ? 18 : alt < 30000 ? 16 : alt < 300000 ? 12 : alt < 3000000 ? 8 : 5;
+    const key = `${at.lat.toFixed(3)},${at.lon.toFixed(3)},${zoom}`;
+    const mine = ++exSeq;
+    const show = (d) => { if (mine !== exSeq || !document.body.contains(box)) return; box.innerHTML = ""; drawDetails(box, d, at); };
+    if (exCache.has(key)) show(exCache.get(key));
+    else API.get(`/api/worldview/geo/details?lat=${at.lat.toFixed(5)}&lon=${at.lon.toFixed(5)}&zoom=${zoom}`)
+      .then((d) => { exCache.set(key, d); if (exCache.size > 60) exCache.delete(exCache.keys().next().value); show(d); })
+      .catch((ex) => { if (mine === exSeq && document.body.contains(box)) { box.innerHTML = ""; box.appendChild(el("p", { class: "meta" }, "Details are unavailable: " + ex.message)); } });
+  }
+
+  function drawDetails(box, d, at) {
+    const p = at.place || d.place || null;
+    const w = d.weather || null, cur = (w && w.current) || null, day = (w && w.daily) || null;
+    const air = (d.air && d.air.current) || null;
+    const name = at.name || (p && p.name) || (p ? "" : "Open water or wilderness");
+    const lat = at.lat, lon = at.lon;
+    const addr = (p && p.address) || {};
+    box.appendChild(el("h4", {}, name || "This spot"));
+    box.appendChild(el("p", { class: "meta" }, p && p.display ? p.display : `${lat.toFixed(5)}, ${lon.toFixed(5)}`));
+    box.appendChild(el("div", { class: "wv-row-flex" },
+      button("Fly here", () => goPlace(wvFrame(name || "Spot", lat, lon, 1500), "Go to " + (name || "spot")), "btn-primary btn-sm"),
+      button("Pin", () => pinAt(name, lat, lon)),
+      button("☆ Favourite", () => { S.favs = [[name || `${lat.toFixed(3)}, ${lon.toFixed(3)}`, ...wvFrame("", lat, lon, 1500).slice(1)], ...S.favs].slice(0, 40); persist(); toast("Added to favourites (Places tab)", "info"); }),
+      button("Copy coordinates", () => { navigator.clipboard && navigator.clipboard.writeText(`${lat.toFixed(6)}, ${lon.toFixed(6)}`).then(() => toast("Copied", "info"), () => {}); }),
+      link(`https://www.openstreetmap.org/?mlat=${lat.toFixed(5)}&mlon=${lon.toFixed(5)}#map=17/${lat.toFixed(5)}/${lon.toFixed(5)}`, "OpenStreetMap"),
+      link(`https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lon.toFixed(6)}`, "Google Maps"),
+      p && p.osm ? link(p.osm, "Map object") : null));
+
+    // Address and what the place is.
+    const extra = (p && p.extra) || {};
+    const wikiTag = extra.wikipedia ? extra.wikipedia.split(":") : null;
+    const street = [addr.house_number, addr.road].filter(Boolean).join(" ");
+    box.appendChild(el("h5", {}, "Address"));
+    box.appendChild(kv([
+      ["What it is", p ? kindText(p) : ""],
+      ["Street", street], ["Area", addr.neighbourhood || addr.quarter || addr.suburb || addr.hamlet || ""],
+      ["Suburb", addr.suburb && addr.suburb !== (addr.neighbourhood || addr.quarter) ? addr.suburb : ""],
+      ["City", addr.city || addr.town || addr.village || addr.municipality || ""],
+      ["District", addr.county || addr.state_district || ""], ["State or region", addr.state || addr.region || ""],
+      ["Postcode", addr.postcode || ""], ["Country", addr.country ? `${addr.country}${addr.country_code ? " (" + addr.country_code.toUpperCase() + ")" : ""}` : ""],
+      ["Population", extra.population ? fmtNum(Number(extra.population) || extra.population) : ""],
+      ["Website", extra.website ? link(extra.website, extra.website.replace(/^https?:\/\//, "").slice(0, 60)) : ""],
+      ["Wikipedia", wikiTag && wikiTag.length > 1 ? link(`https://${wikiTag[0]}.wikipedia.org/wiki/${encodeURIComponent(wikiTag.slice(1).join(":").replace(/ /g, "_"))}`, wikiTag.slice(1).join(":")) : ""],
+      ["Phone", extra.phone || ""], ["Opening hours", extra.opening_hours || ""], ["Operator", extra.operator || ""], ["Brand", extra.brand || ""],
+      ["Cuisine", extra.cuisine ? extra.cuisine.replace(/[;_]/g, " ") : ""], ["Religion", [extra.religion, extra.denomination].filter(Boolean).join(", ")],
+      ["Airport codes", [extra.iata, extra.icao].filter(Boolean).join(" / ")], ["Road number", extra.ref || ""],
+      ["Speed limit", extra.maxspeed ? extra.maxspeed + (/\d$/.test(extra.maxspeed) ? " km/h" : "") : ""], ["Lanes", extra.lanes || ""], ["Surface", extra.surface || ""],
+      ["One way", extra.oneway === "yes" ? "Yes" : ""], ["Built", extra.start_date || ""], ["Height", extra.height ? extra.height + " m" : ""], ["Heritage", extra.heritage ? "Listed" : ""],
+    ]));
+    if (!p) box.appendChild(el("p", { class: "meta" }, "No address here (open sea, desert, ice, or zoomed too far out)."));
+
+    // Where on Earth, and its time.
+    const sun = wvSun(lat, lon);
+    const off = w && Number.isFinite(w.utc_offset_seconds) ? w.utc_offset_seconds : null;
+    const local = off == null ? "" : new Date(Date.now() + off * 1000).toISOString().slice(11, 16);
+    const hm = (iso) => iso ? iso.slice(11, 16) : "-";
+    const dayLen = day && day.daylight_duration ? day.daylight_duration[0] : null;
+    const home = myLocation();
+    box.appendChild(el("h5", {}, "Location and time"));
+    box.appendChild(kv([
+      ["Coordinates", `${lat.toFixed(5)}, ${lon.toFixed(5)}`], ["In degrees", `${wvDMS(lat, "N", "S")} ${wvDMS(lon, "E", "W")}`],
+      ["Height above sea", w && Number.isFinite(w.elevation) ? fM(w.elevation) : ""],
+      ["Local time", local ? `${local} (${w.timezone}${w.timezone_abbreviation ? ", " + w.timezone_abbreviation : ""}, UTC${off >= 0 ? "+" : "-"}${String(Math.floor(Math.abs(off) / 3600)).padStart(2, "0")}:${String(Math.abs(off) % 3600 / 60).padStart(2, "0")})` : ""],
+      ["Sun now", `${sun.phase}, ${Math.abs(Math.round(sun.elev))}° ${sun.elev >= 0 ? "above" : "below"} the horizon`],
+      ["Sunrise / sunset", day ? `${hm(day.sunrise[0])} / ${hm(day.sunset[0])}` : ""],
+      ["Daylight", dayLen ? `${Math.floor(dayLen / 3600)} h ${Math.round(dayLen % 3600 / 60)} min` : ""],
+      ["From your location", home ? `${fM(wvDistKm(home.lat, home.lon, lat, lon) * 1000)}, ${Math.round(wvBearing(home.lat, home.lon, lat, lon))}° ${wvCompass(wvBearing(home.lat, home.lon, lat, lon))}` : ""],
+      ["From the view's centre", S.live && S.live.center && at.kind === "click" ? fM(wvDistKm(S.live.center.lat, S.live.center.lon, lat, lon) * 1000) : ""],
+    ]));
+
+    if (cur) {
+      box.appendChild(el("h5", {}, "Weather now"));
+      box.appendChild(kv([
+        ["Sky", `${WV_WMO[cur.weather_code] || "Code " + cur.weather_code}${cur.is_day === 0 ? " (night)" : ""}`],
+        ["Temperature", `${fT(cur.temperature_2m)}, feels like ${fT(cur.apparent_temperature)}`], ["Humidity", `${cur.relative_humidity_2m}%`],
+        ["Wind", `${fV(cur.wind_speed_10m)} from the ${wvCompass(cur.wind_direction_10m)}, gusts ${fV(cur.wind_gusts_10m)}`],
+        ["Clouds", `${cur.cloud_cover}%`], ["Rain now", fMM(cur.precipitation)], ["Pressure", `${Math.round(cur.pressure_msl)} hPa`],
+        ["Visibility", cur.visibility != null ? fM(cur.visibility) : ""], ["UV index", cur.uv_index != null ? String(Math.round(cur.uv_index * 10) / 10) : ""],
+      ]));
+    }
+    if (day && day.time) {
+      const dayName = (iso, i) => i === 0 ? "Today" : i === 1 ? "Tomorrow" : new Date(iso + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric" });
+      box.appendChild(el("h5", {}, "Next days"));
+      box.appendChild(el("div", { class: "table-wrap" }, el("table", { class: "wv-forecast" },
+        el("thead", {}, el("tr", {}, ...["Day", "Sky", "Low / high", "Rain", "Wind", "UV"].map((h) => el("th", {}, h)))),
+        el("tbody", {}, ...day.time.map((t, i) => el("tr", {},
+          el("td", {}, dayName(t, i)), el("td", {}, WV_WMO[day.weather_code[i]] || "-"),
+          el("td", {}, `${fT(day.temperature_2m_min[i])} / ${fT(day.temperature_2m_max[i])}`),
+          el("td", {}, `${fMM(day.precipitation_sum[i])}${day.precipitation_probability_max && day.precipitation_probability_max[i] != null ? " (" + day.precipitation_probability_max[i] + "%)" : ""}`),
+          el("td", {}, fV(day.wind_speed_10m_max[i])), el("td", {}, day.uv_index_max && day.uv_index_max[i] != null ? String(Math.round(day.uv_index_max[i])) : "-")))))));
+    }
+    if (air) {
+      box.appendChild(el("h5", {}, "Air quality"));
+      box.appendChild(kv([
+        ["US air quality index", air.us_aqi != null ? `${Math.round(air.us_aqi)} (${wvAqi(air.us_aqi)})` : ""], ["European index", air.european_aqi != null ? String(Math.round(air.european_aqi)) : ""],
+        ["Fine dust PM2.5", air.pm2_5 != null ? `${air.pm2_5} µg/m³` : ""], ["Dust PM10", air.pm10 != null ? `${air.pm10} µg/m³` : ""],
+        ["Ozone", air.ozone != null ? `${air.ozone} µg/m³` : ""], ["Nitrogen dioxide", air.nitrogen_dioxide != null ? `${air.nitrogen_dioxide} µg/m³` : ""],
+        ["Carbon monoxide", air.carbon_monoxide != null ? `${air.carbon_monoxide} µg/m³` : ""], ["Desert dust", air.dust != null ? `${air.dust} µg/m³` : ""],
+      ]));
+    }
+    if (d.about && d.about.length) {
+      box.appendChild(el("h5", {}, "About the area"));
+      for (const a of d.about) box.appendChild(el("div", { class: "wv-about" }, el("b", {}, a.title), a.desc ? el("span", { class: "meta" }, " · " + a.desc) : null,
+        el("p", {}, a.extract), a.url ? link(a.url, "Read more on Wikipedia") : null));
+    }
+    if (d.wiki && d.wiki.length) {
+      box.appendChild(el("h5", {}, `Nearby on Wikipedia (${d.wiki.length})`));
+      box.appendChild(el("div", { class: "wv-results" }, ...d.wiki.map((a) => el("div", { class: "wv-result" },
+        el("div", { class: "wv-result-text" }, el("b", {}, a.title), el("span", { class: "meta" }, ` · ${fM(a.dist_m)} away${a.desc ? " · " + a.desc : ""}`), a.extract ? el("div", { class: "meta" }, a.extract) : null),
+        el("div", { class: "wv-row-flex" },
+          a.lat || a.lon ? button("Fly there", () => { S.exploreAt = { kind: "search", lat: a.lat, lon: a.lon, name: a.title }; goPlace(wvFrame(a.title, a.lat, a.lon, 1200), "Go to " + a.title); renderTab(); }, "btn-ghost btn-sm") : null,
+          link(a.url, "Read"))))));
+    }
+    const errs = Object.entries(d.errors || {});
+    if (errs.length) box.appendChild(el("p", { class: "meta" }, "Not available right now: " + errs.map(([k, v]) => `${({ place: "address", weather: "weather", air: "air quality", wiki: "Wikipedia" })[k] || k} (${v})`).join("; ")));
+    box.appendChild(el("p", { class: "meta" }, d.attribution || ""));
+  }
+
   function tabCamera(b) {
     const altOut = el("b", {}, wvFmtAlt(S.cam.alt));
     const alt = el("input", { type: "range", min: "0", max: "1000", value: String(wvAltToSlider(S.cam.alt)), "aria-label": "Height" });
@@ -2228,12 +2532,48 @@ async function renderWorldView(view) {
   }
 
   // Look and base map.
+  const range = (value, min, max, step, oninput, label) => {
+    const r = el("input", { type: "range", min: String(min), max: String(max), step: String(step), "aria-label": label });
+    r.value = String(value);
+    const out = el("span", { class: "meta" }, Math.round(value * 100) + "%");
+    r.addEventListener("input", () => { out.textContent = Math.round(Number(r.value) * 100) + "%"; oninput(Number(r.value)); });
+    return el("div", { class: "wv-row-flex" }, r, out);
+  };
   function tabLook(b) {
+    if (S.ovOK === false) b.appendChild(el("div", { class: "notice" }, "This globe was installed before Daru added names, roads and map styles. Update God's Eye View in Control center (Updates tab) and they appear here."));
+    const toggleOverlay = (id, name) => {
+      const on = !S.overlays.includes(id);
+      S.overlays = on ? [...S.overlays, id] : S.overlays.filter((x) => x !== id);
+      sendOverlays((on ? "show " : "hide ") + name.toLowerCase()); renderTab();
+    };
+    b.appendChild(section("Names and roads on the map",
+      el("div", { class: "wv-cards" }, ...WV_OVERLAYS.map(([id, name, desc]) =>
+        el("button", { type: "button", class: "wv-card-btn" + (S.overlays.includes(id) ? " on" : ""), "aria-pressed": S.overlays.includes(id) ? "true" : "false", onclick: () => toggleOverlay(id, name) }, el("b", {}, name), el("small", {}, desc)))),
+      el("div", { class: "wv-row-flex" },
+        chip("Names and roads", false, () => { S.overlays = ["places", "roads"]; sendOverlays("names and roads"); renderTab(); }),
+        chip("Everything for streets", false, () => { S.overlays = ["places", "roads", "streets"]; sendOverlays("street detail"); renderTab(); }),
+        chip("Travel: roads, rail, sea", false, () => { S.overlays = ["places", "roads", "rail", "sea"]; sendOverlays("travel layers"); renderTab(); }),
+        chip("No labels", false, () => { S.overlays = []; sendOverlays("no labels"); renderTab(); })),
+      field("Label strength", range(S.labelOpacity, 0.2, 1, 0.05, (v) => { S.labelOpacity = v; sendOverlays("label strength"); }, "Label strength"))));
+    b.appendChild(section("Map style",
+      el("div", { class: "wv-cards" }, ...WV_MAP_STYLES.map(([id, name, desc]) =>
+        el("button", { type: "button", class: "wv-card-btn" + (S.mapStyle === id ? " on" : ""), "aria-pressed": S.mapStyle === id ? "true" : "false", onclick: () => {
+          S.mapStyle = id;
+          // Street maps carry their own names; the extra label layers only clutter them.
+          if (id && !["clarity", "s2", "nasa", "night"].includes(id)) S.overlays = S.overlays.filter((o) => !["places", "roads", "streets", "dark-labels"].includes(o));
+          else if (!S.overlays.some((o) => ["places", "roads"].includes(o))) S.overlays = ["places", "roads", ...S.overlays];
+          sendOverlays("map: " + name); renderTab();
+        } }, el("b", {}, name), el("small", {}, desc)))),
+      S.mapStyle ? field("Map strength (lower lets the satellite show through)", range(S.styleOpacity, 0.1, 1, 0.05, (v) => { S.styleOpacity = v; sendOverlays("map strength"); }, "Map strength")) : null,
+      el("p", { class: "meta" }, "Free maps from Esri, CARTO, OpenStreetMap, NASA and EOX. Their credits show in the globe's corner.")));
     b.appendChild(section("Look", el("div", { class: "wv-cards" }, ...WV_STYLES.map(([id, name, desc]) =>
       el("button", { type: "button", class: "wv-card-btn wv-style-" + id + (S.style === id ? " on" : ""), onclick: () => { S.style = id; apply("look: " + name); renderTab(); } }, el("b", {}, name), el("small", {}, desc))))));
-    b.appendChild(section("Base map", el("div", { class: "wv-cards" }, ...WV_MAPS.map(([id, name, desc]) =>
+    b.appendChild(section("Base map (under everything)", el("div", { class: "wv-cards" }, ...WV_MAPS.map(([id, name, desc]) =>
       el("button", { type: "button", class: "wv-card-btn" + (S.map === id ? " on" : ""), onclick: () => { S.map = id; apply("map: " + name); renderTab(); } }, el("b", {}, name), el("small", {}, desc)))),
       el("p", { class: "meta" }, "A map that needs a missing key is reported in Activity; keys are set in the full app under Provider Settings.")));
+    const pick = el("input", { type: "checkbox" }); pick.checked = S.pick;
+    pick.addEventListener("change", () => { S.pick = pick.checked; sendOverlays(S.pick ? "click to explore on" : "click to explore off"); });
+    b.appendChild(section("Clicking the globe", el("label", { class: "wv-row-flex" }, pick, "Clicking a spot shows what is there in What's here")));
     const h = select([["compact", "Compact"], ["tall", "Tall"], ["fill", "Fill the screen"]], S.height, (v) => { S.height = v; localStorage.setItem("daru.wv.height", v); frame.className = "wv-frame wv-h-" + v; });
     b.appendChild(section("Globe size on this page", h));
   }
@@ -2378,7 +2718,7 @@ async function renderWorldView(view) {
   }
 
   // Saved views, export and import, links to the full app.
-  const snapshot = () => ({ cam: { ...S.cam }, layers: [...S.layers], style: S.style, map: S.map, marks: S.marks.map((m) => ({ ...m })), follow: S.follow, street: S.street, conn: conn.show });
+  const snapshot = () => ({ cam: { ...S.cam }, layers: [...S.layers], style: S.style, map: S.map, marks: S.marks.map((m) => ({ ...m })), follow: S.follow, street: S.street, conn: conn.show, overlays: [...S.overlays], mapStyle: S.mapStyle, styleOpacity: S.styleOpacity });
   const restore = (v) => {
     if (v.cam) S.cam = Object.assign({ name: "Saved", lat: 20, lon: 10, alt: 20000000, heading: 0, pitch: -90 }, v.cam);
     S.layers = new Set((v.layers || []).filter((id) => WV_LAYER_INFO.has(id)));
@@ -2387,6 +2727,10 @@ async function renderWorldView(view) {
     S.marks = Array.isArray(v.marks) ? v.marks.filter((m) => m && m.type).slice(0, WV_MAX_MARKS) : [];
     S.follow = v.follow && v.follow.kind ? v.follow : null; S.street = v.follow ? null : v.street || null;
     if (typeof v.conn === "boolean") { conn.show = v.conn; localStorage.setItem("daru.wv.conn", v.conn ? "1" : "0"); }
+    if (Array.isArray(v.overlays)) S.overlays = v.overlays.filter((id) => WV_OVERLAY_IDS.has(id));
+    if (typeof v.mapStyle === "string") S.mapStyle = WV_MAP_STYLES.some((m) => m[0] === v.mapStyle) ? v.mapStyle : "";
+    if (Number.isFinite(v.styleOpacity)) S.styleOpacity = Math.min(1, Math.max(0.1, v.styleOpacity));
+    sendOverlays("map layers");
   };
   const fullAppLink = () => {
     const p = new URLSearchParams({ v: "2", lat: S.cam.lat.toFixed(4), lon: S.cam.lon.toFixed(4), alt: String(Math.round(S.cam.alt)), heading: String(S.cam.heading), pitch: String(S.cam.pitch), roll: "0", style: WV_STYLE_URL[S.style] || "normal" });
@@ -5777,7 +6121,7 @@ async function renderControl(view) {
   view.appendChild(pageHead("Control center", "Install, run, configure and connect everything Daru uses"));
   const tabs = el("div", { class: "results-tabs", style: "margin-bottom:16px" });
   const body = el("div", {});
-  const defs = [["map", "System diagram"], ["components", "Components"], ["models", "Local models"], ["daru", "Daru settings"]];
+  const defs = [["map", "System diagram"], ["components", "Components"], ["updates", "Updates"], ["models", "Local models"], ["daru", "Daru settings"]];
   const wanted = (location.hash.split("/")[2] || "").toLowerCase();
   let active = defs.some(([t]) => t === wanted) ? wanted : "components";
   function draw() {
@@ -5785,6 +6129,7 @@ async function renderControl(view) {
     if (active === "models") ccModels(body);
     else if (active === "daru") ccDaru(body);
     else if (active === "map") uiSystemMap(body);
+    else if (active === "updates") ccUpdates(body);
     else ccComponents(body);
     [...tabs.children].forEach((c) => c.classList.toggle("active", c.dataset.t === active));
   }
@@ -5815,6 +6160,91 @@ async function ccComponents(body) {
     }
     clearTimeout(timer);
     timer = setTimeout(load, busy ? 2000 : 15000);
+  }
+  load();
+}
+
+// Updates: every tool's version beside the newest one, one-click updates,
+// and Update all as one background job.
+async function ccUpdates(body) {
+  body.appendChild(el("div", { class: "notice" }, "Checks every tool Daru manages for a newer version. Update one, or update everything in one go: it runs in the background, one tool after another, and you can leave this page."));
+  const head = el("div", { class: "toolbar", style: "gap:8px;flex-wrap:wrap;margin:0 0 12px" });
+  const allBox = el("div", {});
+  const wrap = el("div", {});
+  body.appendChild(head); body.appendChild(allBox); body.appendChild(wrap);
+  let timer = null, refresh = false, checkedAt = null;
+  const startAll = async (onlyNewer) => {
+    if (!confirm(onlyNewer ? "Update every tool that has a newer version?" : "Update every installed tool, even ones that look up to date? This can take a while.")) return;
+    try { await API.post("/api/control/update-all", { only_newer: onlyNewer }); toast("Updating in the background.", "info"); setTimeout(load, 800); }
+    catch (ex) { toast(ex.message, "error"); }
+  };
+  async function load() {
+    if (!document.body.contains(wrap)) { clearTimeout(timer); return; }
+    let r;
+    const url = "/api/control/updates" + (refresh ? "?refresh=1" : "");
+    if (refresh) { wrap.innerHTML = ""; wrap.appendChild(el("div", { class: "empty" }, "Asking for the newest versions...")); }
+    try { r = await API.get(url); } catch (ex) { wrap.innerHTML = ""; wrap.appendChild(el("div", { class: "empty" }, ex.message)); return; }
+    refresh = false; checkedAt = new Date();
+    const ups = r.updates || [];
+    const newer = ups.filter((u) => u.installed && u.available === "yes");
+    const busy = ups.some((u) => u.job && u.job.running) || (r.all && r.all.running);
+    head.innerHTML = "";
+    head.append(
+      el("button", { class: "btn-primary btn-sm", disabled: busy || !newer.length ? "" : null, onclick: () => startAll(true) }, newer.length ? `Update ${newer.length} with a newer version` : "Everything is up to date"),
+      el("button", { class: "btn-ghost btn-sm", disabled: busy ? "" : null, onclick: () => startAll(false) }, "Update everything anyway"),
+      el("button", { class: "btn-ghost btn-sm", onclick: () => { refresh = true; load(); } }, "Check again now"),
+      el("span", { class: "meta" }, "Checked " + checkedAt.toLocaleTimeString()));
+    allBox.innerHTML = "";
+    const job = r.all;
+    if (job) {
+      const pct = Math.round((job.progress || 0) * 100);
+      const bar = el("div", { class: "cc-bar" }, el("div", { class: "cc-bar-fill" }));
+      bar.firstChild.style.width = (job.running ? Math.max(pct, 3) : 100) + "%";
+      if (!job.running && !job.ok) bar.classList.add("cc-bad");
+      const logBox = el("pre", { class: "mono cc-log", style: "display:none;max-height:320px;overflow:auto" });
+      const showLog = async () => {
+        logBox.style.display = logBox.style.display === "none" ? "block" : "none";
+        if (logBox.style.display === "block") { try { const l = await API.get("/api/control/c/all/logs"); logBox.textContent = (l.job || "").trim().split("\n").slice(-200).join("\n") || "No log yet."; logBox.scrollTop = logBox.scrollHeight; } catch (ex) { logBox.textContent = ex.message; } }
+      };
+      allBox.appendChild(el("div", { class: "card cc-card", style: "margin-bottom:12px" },
+        el("div", { class: "cc-head" }, el("b", {}, "Update all"), el("span", { class: "badge " + (job.running ? "sev-medium" : job.ok ? "sev-low" : "sev-high") }, job.running ? "working" : job.ok ? "finished" : "had problems"),
+          el("span", { class: "meta" }, "started " + new Date(job.started).toLocaleString())),
+        bar, job.message ? el("div", { class: "mono meta cc-msg" }, job.message) : null,
+        el("div", { class: "toolbar", style: "gap:6px;margin-top:8px" },
+          job.running ? el("button", { class: "btn-ghost btn-sm", onclick: async () => { try { await API.post("/api/control/jobs/" + encodeURIComponent(job.id) + "/cancel", {}); load(); } catch (ex) { toast(ex.message, "error"); } } }, "Stop") : null,
+          el("button", { class: "btn-ghost btn-sm", onclick: showLog }, "Show the log")), logBox));
+    }
+    wrap.innerHTML = "";
+    const rows = [];
+    const d = r.daru || {};
+    rows.push(el("tr", {}, el("td", {}, el("b", {}, "Daru"), el("span", { class: "meta" }, "This program")),
+      el("td", { class: "mono" }, d.version || "-"), el("td", { class: "mono" }, d.latest || "-"),
+      el("td", {}, d.available === "yes" ? el("span", { class: "badge sev-medium" }, "newer version") : d.available === "no" ? el("span", { class: "badge sev-low" }, "up to date") : el("span", { class: "badge sev-info" }, "unknown")),
+      el("td", {}, el("span", { class: "meta" }, d.available === "yes" ? "Update Daru from its source folder: git pull, then run ./install.sh again. Daru restarts by itself." : ""))));
+    for (const u of ups) {
+      const running = u.job && u.job.running;
+      const status = !u.installed ? el("span", { class: "badge sev-info" }, "not installed")
+        : running ? el("span", { class: "badge sev-medium" }, u.job.action + "...")
+        : u.available === "yes" ? el("span", { class: "badge sev-medium" }, "newer version")
+        : u.available === "no" ? el("span", { class: "badge sev-low" }, "up to date")
+        : el("span", { class: "badge sev-info" }, "can't tell");
+      let action = null;
+      if (u.installed && !running) {
+        if (u.can_update) action = el("button", { class: (u.available === "yes" ? "btn-primary" : "btn-ghost") + " btn-sm", disabled: busy ? "" : null, onclick: async () => {
+          try { await API.post("/api/control/c/" + u.id + "/update", {}); toast(u.name + ": updating.", "info"); setTimeout(load, 800); } catch (ex) { toast(ex.message, "error"); }
+        } }, "Update");
+        else if (u.root_cmd) action = el("div", {}, el("span", { class: "meta" }, "Needs administrator rights. Run:"), el("pre", { class: "mono setup-cmd" }, u.root_cmd));
+      }
+      const msg = running && u.job.message ? el("span", { class: "mono meta" }, u.job.message) : !running && u.job && !u.job.ok ? el("span", { class: "meta", style: "color:var(--sev-high, #e5484d)" }, "Last update failed: " + (u.job.message || "")) : null;
+      rows.push(el("tr", {}, el("td", {}, el("b", {}, u.name), el("span", { class: "meta" }, u.group)),
+        el("td", { class: "mono" }, u.version || "-"), el("td", { class: "mono" }, u.latest || "-"), el("td", {}, status),
+        el("td", {}, action, msg, u.note ? el("span", { class: "meta" }, u.note) : null)));
+    }
+    wrap.appendChild(el("div", { class: "card table-wrap" }, el("table", { class: "cc-up-table" },
+      el("thead", {}, el("tr", {}, ...["Tool", "Installed", "Newest", "Status", ""].map((h) => el("th", {}, h)))), el("tbody", {}, ...rows))));
+    wrap.appendChild(el("p", { class: "meta" }, "The newest versions come from each project's official releases (GitHub, npm, PyPI, nodejs.org) and are checked once an hour. Updating keeps your settings, models and data."));
+    clearTimeout(timer);
+    timer = setTimeout(load, busy ? 2500 : 60000);
   }
   load();
 }

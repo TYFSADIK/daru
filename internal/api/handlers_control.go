@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/TYFSADIK/daru/internal/auth"
@@ -19,6 +20,8 @@ func (s *Server) registerControl(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/control/daru-settings", a(s.handleDaruSettingsPut))
 	mux.HandleFunc("POST /api/control/restart-daru", a(s.handleRestartDaru))
 	mux.HandleFunc("POST /api/control/c/{id}/{action}", a(s.handleControlAct))
+	mux.HandleFunc("GET /api/control/updates", a(s.handleControlUpdates))
+	mux.HandleFunc("POST /api/control/update-all", a(s.handleControlUpdateAll))
 	mux.HandleFunc("GET /api/control/c/{id}/logs", a(s.handleControlLogs))
 	mux.HandleFunc("GET /api/control/c/{id}/settings", a(s.handleControlSettings))
 	mux.HandleFunc("PUT /api/control/c/{id}/settings", a(s.handleControlSettingsPut))
@@ -40,6 +43,36 @@ func (s *Server) handleControlList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"components": s.Control.List(r.Context()), "jobs": s.Control.Jobs()})
+}
+
+func (s *Server) handleControlUpdates(w http.ResponseWriter, r *http.Request) {
+	if !s.ctl(w) {
+		return
+	}
+	refresh := r.URL.Query().Get("refresh") == "1"
+	ups := s.Control.Updates(r.Context(), refresh)
+	daru := map[string]any{"version": s.Version, "latest": s.Control.DaruLatest(r.Context())}
+	if v, l := s.Version, daru["latest"].(string); l != "" && v != "" {
+		daru["available"] = map[bool]string{true: "no", false: "yes"}[strings.HasPrefix(v, l) || strings.Contains(v, "-g"+l) || strings.HasPrefix(l, v)]
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"updates": ups, "daru": daru, "all": s.Control.LastJob("all")})
+}
+
+func (s *Server) handleControlUpdateAll(w http.ResponseWriter, r *http.Request) {
+	if !s.ctl(w) {
+		return
+	}
+	var in struct {
+		OnlyNewer bool `json:"only_newer"`
+	}
+	_ = readJSON(r, &in, 1<<12)
+	j, err := s.Control.UpdateAll(in.OnlyNewer)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.audit(r, "control.update-all", sessionFrom(r.Context()).Username, "only_newer", strconv.FormatBool(in.OnlyNewer))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "job": j})
 }
 
 func (s *Server) handleControlAct(w http.ResponseWriter, r *http.Request) {

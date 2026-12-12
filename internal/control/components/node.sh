@@ -22,6 +22,7 @@ install)
   ;;
 uninstall) rm -rf "$DIR"; for b in node npm npx; do rm -f "$BIN/$b"; done; say "Node.js removed" ;;
 version) [ -x "$DIR/bin/node" ] && "$DIR/bin/node" --version | tr -d v ;;
+latest) curl -fsSL -m 20 "https://nodejs.org/dist/latest-v${NODE_MAJOR:-24}.x/SHASUMS256.txt" | grep -oE 'node-v[0-9.]+-linux' | head -1 | sed 's/node-v//; s/-linux//' ;;
 status) [ -x "$DIR/bin/node" ] && echo installed=yes || echo installed=no ;;
-*) die "usage: $0 install|uninstall|status|version" ;;
+*) die "usage: $0 install|uninstall|status|version|latest" ;;
 esac

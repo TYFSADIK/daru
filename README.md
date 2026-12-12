@@ -385,9 +385,10 @@ The panel next to the globe steers it without leaving Daru:
 | Tab | What it does |
 | --- | --- |
 | **Layers** | All 39 layers in 6 groups, with search, All/None per group, and 13 one-click sets (Air traffic, Disasters, Storm watch, Internet backbone, Night ops...). Layers that need an API key are marked. |
+| **What's here** | Search the whole map by name: any country, city, neighbourhood, street, address, shop, school, hospital, airport or landmark (OpenStreetMap, through Nominatim and Photon). Click any spot on the globe, or use the centre of the view, to see its address, what it is, local time and time zone, height above sea, sunrise and sunset, the weather now and for the next days, air quality, Wikipedia's summary of the town, region and country, and Wikipedia articles nearby, with fly-to and pin buttons. Metric or US units. |
 | **Places** | 414 places in 13 groups (regions, cities by continent, landmarks, nature, hotspots and sea lanes, airports, ports, internet hubs, bases, launch and science sites). Search, favourites, recent places, coordinates in any common format, a distance and direction tool (with the fastest possible fibre round trip), the sun and local sun time at the spot, nearest places, and tours. |
 | **Camera** | Height, heading and tilt, a pad that slides the view, viewpoints (drone, helicopter, airliner, satellite, space station), and spin. |
-| **Look & map** | Six looks (normal, night vision, thermal, retro screen, noir, anime), five base maps, and the globe's size on the page. |
+| **Look & map** | Place names and borders, roads and road names, detailed street names and house numbers, railways, sea marks and relief shading over any map, with a strength slider. Sixteen map styles: satellite (Esri, Esri Clarity, Sentinel-2 2023, NASA's picture from yesterday, Earth at night), street maps (Esri, Voyager, OpenStreetMap, humanitarian, cycling), topographic (Esri, OpenTopoMap), National Geographic, ocean floor, light and dark. Six looks (normal, night vision, thermal, retro screen, noir, anime), five base maps, and the globe's size on the page. |
 | **Track** | Follow an aircraft (optionally from the cockpit) or a satellite, with 16 well-known satellites one click away; street-level photos from KartaView, Panoramax, Mapillary or Google. |
 | **Marks** | Pins, labels, highlights, areas, arrows and routes in five colours (the globe draws up to 24). |
 | **My network** | Your connections on the globe: blocklisted only, arrows from home, how many marks they may use, and fly-to buttons for flagged addresses and top countries. |
@@ -395,7 +396,15 @@ The panel next to the globe steers it without leaving Daru:
 | **Activity** | What the globe actually did, including anything it could not do (a layer or map whose key is missing). |
 
 API keys for the layers and maps that need them are set in the full app
-(**Open the full app**, then Provider Settings).
+(**Open the full app**, then Provider Settings). The names, roads and map
+styles above need no key.
+
+Daru adds a small file to the globe for the map layers and for reporting the
+camera and clicked spots back to the panel (`src/app/daruOverlays.js`, hooked
+into `src/app/embed.js`). The installer puts it back after every update of the
+globe. Place search and details go through Daru's server, which asks free
+public services (OpenStreetMap Nominatim and Photon, Open-Meteo, Wikipedia)
+and keeps their answers for a while; Nominatim is asked at most once a second.
 
 ### Opening the globe from other computers
 
@@ -440,6 +449,7 @@ would trust with those keys.
 | *The globe could not be opened from here* | The globe hostname does not reach Daru, or the globe is stopped. Check `curl -I https://globe.example.org/`: it should answer `401`. |
 | The frame stays blank on a gateway hostname | The hostname is on a different domain from Daru's address, so the browser does not send the cookie. Use a name on the same domain. |
 | A layer or map stays empty | It needs an API key: see **Activity**, then set the key in the full app. |
+| No names or roads, and **Look & map** says the globe was installed before them | Update God's Eye View in **Control center, Updates**. |
 
 ## AI agents and local models
 
@@ -470,6 +480,13 @@ Everything Daru uses, in one place, with no second web page: install or
 update with one click, start and stop services, change each one's settings,
 read its logs, download models that fit your hardware, and edit Daru's own
 settings. The **System diagram** tab draws every part with its live state.
+
+The **Updates** tab lists every tool with the version installed and the newest
+one released (from GitHub, npm, PyPI and nodejs.org, checked once an hour).
+Update one, or press **Update all** to update every tool with a newer version
+in one background job, one after another (Node.js first), with a progress bar
+and a log. When Daru runs as root it also updates the Suricata package and
+rules and the security scanners; otherwise it shows the command to run.
 
 ```mermaid
 stateDiagram-v2
