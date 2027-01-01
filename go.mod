@@ -6,7 +6,7 @@ require (
 	github.com/crewjam/saml v0.6.3
 	github.com/go-ldap/ldap/v3 v3.4.15
 	github.com/oschwald/maxminddb-golang/v2 v2.9.1
-	github.com/russellhaering/goxmldsig v1.6.1
+	github.com/russellhaering/goxmldsig v1.6.2
 	golang.org/x/crypto v0.60.0
 )
 
